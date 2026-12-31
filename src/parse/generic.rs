@@ -60,6 +60,7 @@ pub fn read_with(
     apply_usage(usage, &mut page);
     preamble(&sections, context, &mut page);
     fix(&mut page, &sections);
+    add_opposites(&mut page);
     doubt_unlisted_flags(&prose, context, &mut page);
     if help.truncated {
         let last = help.lines.last().map_or(1, |l| l.number);
@@ -160,6 +161,37 @@ fn describe_twin(at: usize, entry: Flag, page: &mut Page) {
     let Some(twin) = page.flags.get_mut(at) else { return };
     twin.description = entry.description;
     twin.deprecated |= entry.deprecated;
+}
+
+/// pip writes `(use --no-x to ...)` below `--x`, ripgrep and ruff write `can be
+/// disabled with --no-x`. Such a flag exists although it has no row of its own.
+/// It is not another spelling: it does the opposite.
+pub fn add_opposites(page: &mut Page) {
+    let mut found: Vec<Flag> = Vec::new();
+    for flag in &page.flags {
+        let mentioned: BTreeSet<String> = mentioned_flags(&flag.description).into_iter().collect();
+        for name in &flag.names {
+            let Some(stem) = name.strip_prefix("--") else { continue };
+            let opposite =
+                stem.strip_prefix("no-").map_or_else(|| format!("--no-{stem}"), |s| format!("--{s}"));
+            if mentioned.contains(&opposite) && !page.index.flags.contains_key(&opposite) {
+                found.push(Flag {
+                    names: vec![opposite],
+                    global: flag.global,
+                    description: format!("Opposite of {name}"),
+                    ..Flag::default()
+                });
+            }
+        }
+    }
+    for flag in found {
+        if let Some(name) = flag.names.first()
+            && !page.index.flags.contains_key(name)
+        {
+            page.index.flags.insert(name.clone(), page.flags.len());
+            page.flags.push(flag);
+        }
+    }
 }
 
 /// Adds a flag, or merges it if the page lists the same spelling again.
@@ -549,6 +581,44 @@ mod tests {
     }
 
     #[test]
+    fn an_opposite_named_in_the_text_is_a_flag_of_its_own() {
+        let raw = "Usage: t\n\nOptions:\n\
+                   \x20 --fast       Go (use --no-fast to stop), see --slow\n\
+                   \x20 --heading    Can be disabled with --no-heading.\n\
+                   \x20 --fix        Use `--no-fix` to disable\n\
+                   \x20 --no-unicode  Can be disabled with --unicode.\n\
+                   \x20 --a          Also see --no-b\n\
+                   \x20 --color      Use --no-color\n\
+                   \x20 --no-color   Off\n";
+        let page = page(raw, "t", &[]);
+        let names: Vec<_> = page.flags.iter().map(|f| f.names.join(" ")).collect();
+        let listed = ["--fast", "--heading", "--fix", "--no-unicode", "--a", "--color", "--no-color"];
+        assert_eq!(names[..7], listed);
+        assert_eq!(names[7..], ["--no-fast", "--no-heading", "--no-fix", "--unicode"]);
+        assert_eq!(page.flags[8].description, "Opposite of --heading");
+        assert_eq!(page.flags[8].takes, Takes::Nothing);
+        let lines: Vec<_> = page.uncertain.iter().map(|u| u.line).collect();
+        assert_eq!(lines, [4, 8], "--slow and --no-b are still in doubt");
+    }
+
+    #[test]
+    fn usage_forms_that_start_with_a_path_stay_apart() {
+        let python = r"C:\v\Scripts\python.exe -m pip cache";
+        let raw = format!(
+            "Usage:   \n  {python} dir\n  {python} info\n  {python} list [<pattern>]\n\n\
+                           Options:\n  -h, --help  Help\n  --no-input  No input\n"
+        );
+        let read = page(&raw, "pip", &["cache"]);
+        assert!(read.args.is_empty(), "{:?}", read.args);
+    }
+
+    #[test]
+    fn a_version_line_with_a_build_note() {
+        let raw = "ripgrep 14.1.1 (rev 4649aa9700)\n\nUSAGE:\n  rg [OPTIONS]\n\nOPTIONS:\n  -a  All\n";
+        assert_eq!(page(raw, "rg", &[]).version.as_deref(), Some("14.1.1"));
+    }
+
+    #[test]
     fn flags_of_other_commands_in_quotes() {
         let raw = "Usage: t\n\nOptions:\n\
                    \x20 --a  run 'maintenance --auto' after it\n\
@@ -583,23 +653,6 @@ mod tests {
         let lines: Vec<_> = page.uncertain.iter().map(|u| u.line).collect();
         assert_eq!(lines, [4, 5]);
         assert!(page.flags.iter().any(|f| f.has("--a")));
-    }
-
-    #[test]
-    fn usage_forms_that_start_with_a_path_stay_apart() {
-        let python = r"C:\v\Scripts\python.exe -m pip cache";
-        let raw = format!(
-            "Usage:   \n  {python} dir\n  {python} info\n  {python} list [<pattern>]\n\n\
-                           Options:\n  -h, --help  Help\n  --no-input  No input\n"
-        );
-        let read = page(&raw, "pip", &["cache"]);
-        assert!(read.args.is_empty(), "{:?}", read.args);
-    }
-
-    #[test]
-    fn a_version_line_with_a_build_note() {
-        let raw = "ripgrep 14.1.1 (rev 4649aa9700)\n\nUSAGE:\n  rg [OPTIONS]\n\nOPTIONS:\n  -a  All\n";
-        assert_eq!(page(raw, "rg", &[]).version.as_deref(), Some("14.1.1"));
     }
 
     #[test]

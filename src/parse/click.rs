@@ -43,6 +43,7 @@ impl HelpParser for Click {
                 for panel in &panels {
                     read_panel(panel, page, &mut prose);
                 }
+                generic::add_opposites(page);
                 generic::doubt_unlisted_flags(&prose, context, page);
                 // `[a|b]` lists the choices of a value that has to be given.
                 for flag in &mut page.flags {
