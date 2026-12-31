@@ -3,6 +3,8 @@
 //! Every line goes through [`Out::put`] or [`Out::source`], which clean the text
 //! and keep it inside the width.
 
+use std::collections::BTreeSet;
+
 use super::Style;
 use super::clean::{char_width, clean, visible, width};
 use super::phrase;
@@ -236,10 +238,12 @@ fn severity_color(severity: Severity) -> &'static str {
 fn message(finding: &Finding) -> Vec<Word> {
     let text = if finding.message.is_empty() { &finding.subject } else { &finding.message };
     let subject = clean(&finding.subject);
+    // A set, because a hostile subject and message can both be very long.
+    let subject: BTreeSet<&str> = subject.split(' ').collect();
     let mut words = words(text, PLAIN);
     for word in &mut words {
         let bare = word.text.trim_matches(phrase::PUNCTUATION);
-        if subject.split(' ').any(|part| part == bare) {
+        if subject.contains(bare) {
             word.sgr = BOLD;
         }
     }
