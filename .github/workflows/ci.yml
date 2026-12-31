@@ -95,6 +95,7 @@ jobs:
           binary: target/debug/argbreak
           old: .github/argbreak.json
           new: target/debug/argbreak
+          comment: always
           scripts: |
             README.md
             action
