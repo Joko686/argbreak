@@ -67,6 +67,9 @@ struct ScanArgs {
     /// Files and directories to search
     #[arg(required = true)]
     paths: Vec<PathBuf>,
+    /// Name that scripts use, if it is not the file name of OLD or NEW
+    #[arg(long)]
+    name: Option<String>,
     #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
@@ -208,7 +211,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
         Command::Scan(args) => {
             let (old, new) = both(&args.old, &args.new, &args.crawl)?;
             let report = diff::compare(&old, &new)?;
-            let found = scan::scan(&old, &new, &report, &args.paths)?;
+            let found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
             finish(&report, Some(&found), &args.output)
         }
         Command::Snapshot(args) => {
