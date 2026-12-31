@@ -1,0 +1,31 @@
+name: Help text is read wrongly
+description: argbreak misses something or reports a change that is none
+labels: [parser]
+body:
+  - type: input
+    id: program
+    attributes:
+      label: Program and versions
+      placeholder: ruff 0.1.15 and 0.9.0
+    validations:
+      required: true
+  - type: textarea
+    id: help
+    attributes:
+      label: Help text
+      description: The part that is read wrongly, exactly as the program prints it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What argbreak says, and what would be right
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of argbreak
+    validations:
+      required: true

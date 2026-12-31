@@ -45,9 +45,21 @@ example when a flag is gone from a page that has unreadable lines.
 | `report.rs` | `Report`, `Finding`, `ScanReport`, the content of `--json` |
 | `target.rs`, `run.rs`, `crawl.rs` | Find, start and walk a program |
 | `parse/` | Help text to `Page`. `HelpParser` is the seam for frameworks |
-| `diff.rs` | Two interfaces to a report |
-| `scan.rs` | Script lines a report affects |
-| `render/` | Output |
+| `diff/` | Two interfaces to a report: matching commands, flags and arguments, then judging |
+| `scan/` | Finds calls in files, splits them like a shell, and matches them with a report |
+| `render/` | Terminal, Markdown and JSON output. Text from programs is cleaned here |
+| `action.yml`, `action/` | The GitHub Action, a thin layer over the binary |
+
+## How two versions are matched
+
+1. Commands with the same path belong together. For the rest, name, summary, aliases
+   and shared flags decide whether a command was renamed or moved. Each command is used
+   once.
+2. Flags match by any long spelling. If only a short one is left, the descriptions have
+   to agree, otherwise the flag was given to another option (`flag-rebound`).
+3. A flag that is gone is compared with the new flags of the page. A close match is
+   reported as a rename, with the replacement.
+4. The same finding on a command and on the commands below it is reported once.
 
 `model.rs` and `report.rs` are file formats. Changing a field needs a reason in the
 pull request, and an incompatible change needs a new `SCHEMA` number.

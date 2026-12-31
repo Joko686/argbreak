@@ -4,7 +4,7 @@
   "commands": {
     "": {
       "summary": "Find out whether a new version of a command-line program breaks the scripts that use it",
-      "dialect": "generic",
+      "dialect": "clap",
       "status": {
         "state": "read"
       },
@@ -163,6 +163,16 @@
           "description": "Print version"
         }
       ],
+      "args": [
+        {
+          "name": "OLD",
+          "required": true
+        },
+        {
+          "name": "NEW",
+          "required": true
+        }
+      ],
       "lines": {
         "total": 67,
         "uncertain": 0
@@ -170,7 +180,7 @@
     },
     "check": {
       "summary": "Compare a program with its committed snapshot",
-      "dialect": "generic",
+      "dialect": "clap",
       "status": {
         "state": "read"
       },
@@ -337,7 +347,7 @@
     },
     "diff": {
       "summary": "Compare two versions (same as `argbreak OLD NEW`)",
-      "dialect": "generic",
+      "dialect": "clap",
       "status": {
         "state": "read"
       },
@@ -517,7 +527,7 @@
     },
     "parse": {
       "summary": "Show how a help text is read, to report parser problems",
-      "dialect": "generic",
+      "dialect": "clap",
       "status": {
         "state": "read"
       },
@@ -550,7 +560,7 @@
     },
     "scan": {
       "summary": "Compare two versions and list the script lines that are affected",
-      "dialect": "generic",
+      "dialect": "clap",
       "status": {
         "state": "read"
       },
@@ -732,7 +742,7 @@
     },
     "snapshot": {
       "summary": "Write the interface of a program to a file that can be committed",
-      "dialect": "generic",
+      "dialect": "clap",
       "status": {
         "state": "read"
       },

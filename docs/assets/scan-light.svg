@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="712" height="552" viewBox="0 0 712 552" role="img">
+<title>argbreak scan old/ruff new/ruff .github --old-version 0.1.15 --new-version 0.9.0</title>
+<style>text{font:14px ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;fill:#1f2328;white-space:pre}.bold{font-weight:600}
+.red{fill:#cf222e}.yellow{fill:#9a6700}.green{fill:#1a7f37}.cyan{fill:#0550ae}.dim{fill:#59636e}</style>
+<rect x=".5" y=".5" width="711" height="551" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+<path d="M1 38V8.5a7.5 7.5 0 0 1 7.5-7.5h695a7.5 7.5 0 0 1 7.5 7.5V38z" fill="#f6f8fa"/>
+<path d="M1 38.5h710" stroke="#d1d9e0"/>
+<text x="20" y="24" xml:space="preserve"><tspan class="dim">$ </tspan>argbreak scan old/ruff new/ruff .github --old-version 0.1.15 --new-version 0.9.0</text>
+<text x="20.0" y="69" textLength="33.6" xml:space="preserve" class="bold">ruff</text>
+<text x="70.4" y="69" textLength="117.6" xml:space="preserve">0.1.15 → 0.9.0</text>
+<text x="20.0" y="109" textLength="268.8" xml:space="preserve" class="bold">.github/workflows/lint.yml:8:25:</text>
+<text x="297.2" y="109" textLength="67.2" xml:space="preserve" class="bold red">BREAKING</text>
+<text x="104.0" y="129" textLength="470.4" xml:space="preserve">- run: ruff check --output-format text --show-source src</text>
+<text x="255.2" y="149" textLength="126.0" xml:space="preserve" class="bold red">^^^^^^^^^^^^^^^</text>
+<text x="53.6" y="169" textLength="126.0" xml:space="preserve" class="bold">--output-format</text>
+<text x="188.0" y="169" textLength="184.8" xml:space="preserve">no longer accepts text</text>
+<text x="20.0" y="209" textLength="268.8" xml:space="preserve" class="bold">.github/workflows/lint.yml:8:46:</text>
+<text x="297.2" y="209" textLength="67.2" xml:space="preserve" class="bold red">BREAKING</text>
+<text x="104.0" y="229" textLength="470.4" xml:space="preserve">- run: ruff check --output-format text --show-source src</text>
+<text x="431.6" y="249" textLength="109.2" xml:space="preserve" class="bold red">^^^^^^^^^^^^^</text>
+<text x="53.6" y="269" textLength="109.2" xml:space="preserve" class="bold">--show-source</text>
+<text x="171.2" y="269" textLength="92.4" xml:space="preserve">was removed</text>
+<text x="20.0" y="309" textLength="268.8" xml:space="preserve">1 file, 2 calls, 1 affected line</text>
+<text x="20.0" y="349" textLength="142.8" xml:space="preserve" class="bold">Interface changes</text>
+<text x="20.0" y="389" textLength="67.2" xml:space="preserve" class="bold red">BREAKING</text>
+<text x="104.0" y="389" textLength="8.4" xml:space="preserve">3</text>
+<text x="36.8" y="409" textLength="84.0" xml:space="preserve" class="dim">ruff check</text>
+<text x="137.6" y="409" textLength="134.4" xml:space="preserve" class="bold">--no-show-source</text>
+<text x="280.4" y="409" textLength="92.4" xml:space="preserve">was removed</text>
+<text x="137.6" y="429" textLength="126.0" xml:space="preserve" class="bold">--output-format</text>
+<text x="272.0" y="429" textLength="184.8" xml:space="preserve">no longer accepts text</text>
+<text x="137.6" y="449" textLength="109.2" xml:space="preserve" class="bold">--show-source</text>
+<text x="255.2" y="449" textLength="92.4" xml:space="preserve">was removed</text>
+<text x="20.0" y="489" textLength="411.6" xml:space="preserve" class="dim">9 compatible changes hidden, show them with --all</text>
+<text x="20.0" y="529" textLength="117.6" xml:space="preserve" class="dim">suggested bump</text>
+<text x="154.4" y="529" textLength="42.0" xml:space="preserve" class="bold">minor</text>
+<text x="230.0" y="529" textLength="92.4" xml:space="preserve" class="dim">released as</text>
+<text x="339.2" y="529" textLength="42.0" xml:space="preserve" class="bold">minor</text>
+</svg>

@@ -69,7 +69,7 @@ fn every_change_to_a_flag() {
             Breaking,
             Kind::FlagAliasRemoved,
             "-f",
-            "-f no longer works, --force does the same",
+            "-f was removed, --force does the same",
         ),
         (
             "  --force  Do it",

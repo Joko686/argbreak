@@ -1,5 +1,142 @@
-# argbreak
+<h1 align="center">argbreak</h1>
 
-Find out whether a new version of a command-line program breaks the scripts that use it.
+<p align="center">
+  Will the new version of a command-line program break your scripts?<br>
+  argbreak compares both versions and points at the lines.
+</p>
 
-Work in progress. Nothing is released yet.
+<p align="center">
+  <a href="https://github.com/Joko686/argbreak/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Joko686/argbreak/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Joko686/argbreak/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Joko686/argbreak?color=2f81f7"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f81f7"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/scan-dark.svg">
+    <img alt="argbreak shows the workflow line that breaks when ruff is updated from 0.1.15 to 0.9.0" src="docs/assets/scan-light.svg">
+  </picture>
+</p>
+
+It reads the `--help` pages of both versions, subcommands included, and reports what
+changed for someone who already calls the program: removed and renamed flags, flags
+that now need a value, new required arguments, other defaults, fewer allowed values.
+It needs no source code. It knows the layouts of clap, cobra, argparse, click, Typer,
+commander, Go's `flag` and npm, and reads other help pages by the conventions they share.
+
+- **For users of a tool:** check an update before it reaches your CI, Dockerfiles and scripts.
+- **For authors of a tool:** see in every pull request what it does to your users, and
+  whether the version number says so.
+
+## Install
+
+Download a binary for Linux, macOS or Windows from the
+[latest release](https://github.com/Joko686/argbreak/releases/latest), or build it with
+Rust 1.88 or newer:
+
+```sh
+cargo install --locked --git https://github.com/Joko686/argbreak
+```
+
+## Use
+
+```sh
+argbreak old/gh new/gh                       # what changed
+argbreak scan old/gh new/gh .github scripts  # which of my lines are affected
+argbreak old/gh new/gh --format markdown     # for a pull request
+argbreak old/gh new/gh --json                # for another program
+```
+
+A version can be a path, a command line such as `"python -m pip"`, or a snapshot file:
+
+```sh
+argbreak snapshot ./mytool -o mytool.json    # commit this file
+argbreak check mytool.json ./mytool          # later: what did we change?
+argbreak check mytool.json ./mytool --update # accept the change
+```
+
+| Verdict | Meaning | Examples |
+| --- | --- | --- |
+| **breaking** | A call that worked before can fail or do something else | flag gone from the help, `-f` now belongs to another option, `--wait` now needs a value |
+| **risky** | It still runs, but the result can differ | another default, flag is now deprecated |
+| **compatible** | Old calls keep working | new flag, new alias, more allowed values |
+
+The exit status is 0 when nothing reaches `--fail-on` (default `breaking`), 1 when
+something does, and 2 for errors. With `scan`, only changes that your files use count.
+
+`scan` reads shell scripts, CI workflows, Dockerfiles, Makefiles, `package.json` and code
+blocks in Markdown. It understands wrappers such as `sudo` or `xargs`, line continuations
+and `$(...)`. Calls it cannot resolve, such as `$TOOL --force`, are listed as unresolved.
+
+## In CI
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make build
+      - uses: Joko686/argbreak@v0.1.0
+        with:
+          old: mytool.json      # the committed snapshot
+          new: ./build/mytool
+          scripts: |            # optional
+            docs
+            examples
+```
+
+The action writes one comment on the pull request and keeps it up to date. If the token
+may not write, as in pull requests from forks, the report is in the job summary. All
+inputs are described in [action.yml](action.yml).
+
+## What it can and cannot see
+
+argbreak knows what the help text says, nothing more.
+
+- **Undocumented flags are invisible.** If a flag is dropped from the help, argbreak
+  calls it removed, even if the program still accepts it with a warning.
+- **Changed behaviour behind the same flag is invisible.** No finding is not a
+  guarantee.
+- **Help text is written for people.** Lines that argbreak cannot read are counted under
+  `NOT READ` and listed with `--all`. If such a line may explain a finding away, the
+  finding is marked as uncertain.
+
+In five real updates (ripgrep, ruff, Black, pip, GitHub CLI), 11 of 26 breaking findings
+stop a script at once. The other 15 are flags that vanished from the help but are still
+accepted for now. [docs/accuracy.md](docs/accuracy.md) has the details, misses included.
+
+### It runs the program
+
+To read the help, argbreak starts the program once per subcommand, only ever with a help
+flag (`--help`, or what you set with `--help-flag`) or with `help` in front. It never adds
+other arguments. Each call gets a time limit, no input, a limit on its output, and an
+empty temporary directory to run in.
+
+A badly written program can ignore `--help` and do its real work anyway. That is rare,
+but argbreak cannot prevent it. For a program you do not trust, use a container or a
+virtual machine, and leave out single commands with `--skip`.
+
+## Similar tools
+
+- [helpdiff](https://github.com/Nithinfgs/helpdiff) has the same idea in Python: it
+  snapshots help output, compares it and finds scripts. Choose it if you prefer a Python
+  package without dependencies. argbreak compares two programs in one step, says
+  which version bump fits, lists the lines it could not read, and comes as a single binary
+  with a GitHub Action.
+- [usage](https://usage.jdx.dev) has a `diff` command for its own specification format.
+  If you describe your CLI with usage, that is more exact than reading help text.
+- `diff <(old --help) <(new --help)` needs no installation. It shows every change of
+  wording, does not follow subcommands and leaves the judgement to you.
+
+## Contributing
+
+A help text that is read wrongly is the most useful report. See
+[CONTRIBUTING.md](CONTRIBUTING.md), and [docs/design.md](docs/design.md) for how it works.
+
+MIT license.
