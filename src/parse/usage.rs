@@ -20,6 +20,23 @@ pub fn parse(form: &str, path: &[String]) -> Usage {
     let mut at = skip_program(&tokens, path);
     while let Some(token) = tokens.get(at) {
         at += 1;
+        // `--` only separates the arguments that follow it.
+        if token == "--" {
+            continue;
+        }
+        // clap: `[-- <ARGS>...]`
+        if let Some(inner) = token.strip_prefix("[-- ").and_then(|t| t.strip_suffix(']')) {
+            // gh: `[-- [<scp flags>...]]` passes flags on, which are no argument.
+            if ["flag", "option"].iter().any(|word| inner.contains(word)) {
+                continue;
+            }
+            let before = usage.args.len();
+            read_arg(&format!("[{}]", inner.trim_matches(['[', ']', '<', '>', '.'])), &mut usage);
+            if let Some(arg) = usage.args.get_mut(before) {
+                arg.repeatable = inner.contains("...");
+            }
+            continue;
+        }
         if let Some(names) = flag_group(token) {
             // The value of a flag is not an argument of its own.
             if token.starts_with('-') {
@@ -100,11 +117,13 @@ fn skip_program(tokens: &[String], path: &[String]) -> usize {
         at += 2;
     }
     for name in path {
+        // commander writes `tool init|new`.
+        let named = |at: usize| tokens.get(at).is_some_and(|t| t.split('|').any(|word| word == name));
         // click writes `tool [OPTIONS] sub [ARGS]` for nested groups.
         while tokens.get(at).is_some_and(|t| t.starts_with('[')) && !is(at, name) {
             at += 1;
         }
-        if is(at, name) {
+        if named(at) {
             at += 1;
         }
     }
@@ -175,6 +194,20 @@ mod tests {
         assert_eq!(args("tool.py [-h] [--x X] file [file ...]", &[]), ["<file>..."]);
         assert_eq!(args("tool [FILE] ...", &[]), ["[FILE]..."]);
         assert_eq!(args("python -m tool <a>", &[]), ["<a>"]);
+    }
+
+    #[test]
+    fn arguments_after_two_dashes() {
+        assert_eq!(args("tool run <SCRIPT> [-- [ARGS]...]", &["run"]), ["<SCRIPT>", "[ARGS]..."]);
+        assert_eq!(args("tool [-- <ARGS>...]", &[]), ["[ARGS]..."]);
+        assert_eq!(args("tool -- <ARGS>...", &[]), ["<ARGS>..."]);
+        assert_eq!(args("tool <dir> [-- <flags>...]", &[]), ["<dir>"]);
+        assert_eq!(args("tool [-- [<scp flags>...]] <dest>", &[]), ["<dest>"]);
+    }
+
+    #[test]
+    fn a_command_written_with_its_alias() {
+        assert_eq!(args("tool init|new [options] <name>", &["init"]), ["<name>"]);
     }
 
     #[test]
