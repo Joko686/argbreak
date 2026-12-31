@@ -250,6 +250,11 @@ fn command_names(spec: &str, context: Context<'_>) -> Option<(String, Vec<String
     Some((name, names.collect()))
 }
 
+/// Another spelling of a command: a name, or a short flag as in clap's `-S`.
+pub fn is_alias(name: &str) -> bool {
+    is_command_name(name.strip_prefix('-').unwrap_or(name))
+}
+
 /// Reads descriptions of positional arguments. The usage line decides which
 /// arguments exist and in which order; a list alone is used as it stands.
 pub fn arguments(body: &[Line], usage: &Usage, page: &mut Page) {

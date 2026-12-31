@@ -1,0 +1,11 @@
+Create a project
+
+Usage: gizmo.exe init [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  Project name
+
+Options:
+  -t, --template <KIND>  What to create [env: GIZMO_TEMPLATE=] [default: bin] [possible values: bin, lib]
+  -v, --verbose...       Say more
+  -h, --help             Print help (see more with '--help')

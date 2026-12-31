@@ -1,0 +1,26 @@
+Create a project
+
+Usage: gizmo.exe init [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+          Project name
+
+Options:
+  -t, --template <KIND>
+          What to create.
+          
+          The choice decides which files are written.
+
+          Possible values:
+          - bin: A program
+          - lib: A library
+          
+          [env: GIZMO_TEMPLATE=]
+          [default: bin]
+
+  -v, --verbose...
+          Say more
+
+  -h, --help
+          Print help (see a summary with '-h')

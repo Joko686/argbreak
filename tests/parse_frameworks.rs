@@ -1,0 +1,141 @@
+//! Each framework fixture in `tests/fixtures` against the model expected from it.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use argbreak::model::{Arg, Dialect, Flag, Takes};
+use argbreak::parse::text::HelpText;
+use argbreak::parse::{self, Context, Page};
+
+fn page(raw: &str, path: &[&str]) -> Page {
+    let path: Vec<String> = path.iter().map(|p| (*p).to_owned()).collect();
+    parse::parse(&HelpText::new(raw), Context { program: "gizmo", path: &path })
+}
+
+/// A flag as one line: names, value, then what else is known.
+fn flag(flag: &Flag) -> String {
+    let mut text = flag.names.join(" ");
+    let value = flag.value_name.as_deref().unwrap_or_default();
+    match flag.takes {
+        Takes::Nothing => {}
+        Takes::Value => text += &format!(" <{value}>"),
+        Takes::OptionalValue => text += &format!(" [{value}]"),
+    }
+    if let Some(default) = &flag.default {
+        text += &format!(" ={default}");
+    }
+    if !flag.choices.is_empty() {
+        text += &format!(" {{{}}}", flag.choices.join("|"));
+    }
+    for (set, word) in [
+        (flag.required, " required"),
+        (flag.repeatable, " repeat"),
+        (flag.deprecated, " deprecated"),
+        (flag.global, " global"),
+    ] {
+        if set {
+            text += word;
+        }
+    }
+    text
+}
+
+fn arg(arg: &Arg) -> String {
+    let mut text = if arg.required { format!("<{}>", arg.name) } else { format!("[{}]", arg.name) };
+    if arg.repeatable {
+        text += "...";
+    }
+    if !arg.choices.is_empty() {
+        text += &format!(" {{{}}}", arg.choices.join("|"));
+    }
+    text
+}
+
+/// Flags, arguments, commands (with aliases) and lines in doubt.
+#[track_caller]
+fn check(page: &Page, flags: &[&str], args: &[&str], commands: &[&str], doubts: &[u32]) {
+    assert_eq!(page.flags.iter().map(flag).collect::<Vec<_>>(), flags);
+    assert_eq!(page.args.iter().map(arg).collect::<Vec<_>>(), args);
+    let names: Vec<String> = page
+        .subcommands
+        .iter()
+        .map(|c| std::iter::once(&c.name).chain(&c.aliases).cloned().collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(names, commands);
+    assert_eq!(page.uncertain.iter().map(|u| u.line).collect::<Vec<_>>(), doubts, "{:?}", page.uncertain);
+}
+
+#[test]
+fn clap_short_and_long_help_give_the_same_interface() {
+    let pairs: [(&str, &str, &[&str]); 3] = [
+        (include_str!("fixtures/clap/root-short.txt"), include_str!("fixtures/clap/root-long.txt"), &[]),
+        (
+            include_str!("fixtures/clap/init-short.txt"),
+            include_str!("fixtures/clap/init-long.txt"),
+            &["init"],
+        ),
+        (include_str!("fixtures/clap/run-short.txt"), include_str!("fixtures/clap/run-long.txt"), &["run"]),
+    ];
+    for (short, long, path) in pairs {
+        let (short, mut long) = (page(short, path), page(long, path));
+        assert_eq!((short.dialect, long.dialect), (Dialect::Clap, Dialect::Clap));
+        for (flag, other) in long.flags.iter_mut().zip(&short.flags) {
+            flag.description.clone_from(&other.description);
+        }
+        assert_eq!(short.flags, long.flags);
+        assert_eq!(short.args, long.args);
+        assert_eq!(short.subcommands, long.subcommands);
+    }
+}
+
+#[test]
+fn clap_root() {
+    let root = page(include_str!("fixtures/clap/root-long.txt"), &[]);
+    assert_eq!(root.version.as_deref(), Some("1.9.0"));
+    assert_eq!(root.summary, "Manage gizmos");
+    check(
+        &root,
+        &["-v --verbose repeat", "-h --help", "-V --version"],
+        &[],
+        &["init -N new", "run", "help"],
+        &[],
+    );
+    assert_eq!(root.subcommands[0].summary, "Create a project");
+}
+
+#[test]
+fn clap_commands() {
+    check(
+        &page(include_str!("fixtures/clap/init-long.txt"), &["init"]),
+        &["-t --template <KIND> =bin {bin|lib}", "-v --verbose repeat", "-h --help"],
+        &["<NAME>"],
+        &[],
+        &[],
+    );
+    check(
+        &page(include_str!("fixtures/clap/run-short.txt"), &["run"]),
+        &[
+            "--name <NAME> required",
+            "-v --verbose repeat",
+            "-j --jobs -p --parallel <N> =4",
+            "--mode <MODE> =safe {fast|safe|paranoid}",
+            "--color [WHEN]",
+            "--tag <TAG>",
+            "--header <KEY>",
+            "-h --help",
+            "--retries <N>",
+            "--offline",
+        ],
+        &["<SCRIPT>", "[ARGS]..."],
+        &[],
+        &[],
+    );
+}
+
+#[test]
+fn clap_older_alias_notes() {
+    let raw = "Usage: gizmo [OPTIONS]\n\nOptions:\n  \
+               -j, --jobs <N>  Jobs [aliases: parallel] [short aliases: p, P]\n  -h, --help  Print help\n";
+    let read = page(raw, &[]);
+    check(&read, &["-j --jobs --parallel -p -P <N>", "-h --help"], &[], &[], &[]);
+    assert_eq!(read.flags[0].description, "Jobs");
+}
