@@ -1,0 +1,14 @@
+usage: gizmo [-h] [-V] [-v] [--config FILE] {init,run} ...
+
+Manage gizmos.
+
+positional arguments:
+  {init,run}
+    init         create a project
+    run          run a project
+
+options:
+  -h, --help     show this help message and exit
+  -V, --version  show program's version number and exit
+  -v, --verbose  say more, can be repeated
+  --config FILE  settings file (default: gizmo.toml)

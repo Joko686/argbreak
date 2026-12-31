@@ -225,3 +225,73 @@ fn cobra_backquoted_words_are_no_spellings() {
     let read = page(raw, &["edit"]);
     check(&read, &["-f --force", "--value", "-h --hostname <string>", "--help global"], &[], &[], &[5, 6]);
 }
+
+#[test]
+fn argparse_subcommands_and_groups() {
+    let root = page(include_str!("fixtures/argparse/root.txt"), &[]);
+    assert_eq!(root.dialect, Dialect::Argparse);
+    check(
+        &root,
+        &["-h --help", "-V --version", "-v --verbose", "--config <FILE> =gizmo.toml"],
+        &[],
+        &["init", "run"],
+        &[],
+    );
+    assert_eq!(root.subcommands[1].summary, "run a project");
+    check(
+        &page(include_str!("fixtures/argparse/bare.txt"), &[]),
+        &["-h --help"],
+        &["[files]..."],
+        &["init", "run"],
+        &[],
+    );
+    check(
+        &page(include_str!("fixtures/argparse/init.txt"), &["init"]),
+        &["-h --help", "--template <bin,lib> =bin {bin|lib}", "-f --force"],
+        &["<name>"],
+        &[],
+        &[],
+    );
+}
+
+#[test]
+fn argparse_every_kind_of_flag() {
+    let flags = [
+        "-h --help",
+        "--name <NAME> required",
+        "-o --output --out-file <OUTPUT>",
+        "--a-very-long-option-name <VALUE>",
+        "--color --no-color",
+        "--jobs <JOBS> =4",
+        "--tag <TAG>",
+        "--fast",
+        "--safe",
+        "-q --quiet",
+        "--debug [AREA]",
+        "--retries <RETRIES>",
+        "--header <KEY>",
+        "--host <HOST> repeat",
+        "--exclude [EXCLUDE] repeat",
+    ];
+    // Python 3.13 writes the value once, older versions after every spelling.
+    for raw in [include_str!("fixtures/argparse/run.txt"), include_str!("fixtures/argparse/run-3.13.txt")] {
+        check(&page(raw, &["run"]), &flags, &["<script>", "[args]..."], &[], &[]);
+    }
+}
+
+#[test]
+fn argparse_named_subcommands_with_aliases() {
+    let raw = "usage: gizmo [-h] COMMAND ...\n\npositional arguments:\n  COMMAND\n    \
+               init (new)  create a project, with a text that is\n                \
+               wrapped\n    run         run a project\n\noptions:\n  -h, --help  show this help message and exit\n";
+    let read = page(raw, &[]);
+    check(&read, &["-h --help"], &[], &["init new", "run"], &[]);
+    assert_eq!(read.subcommands[0].summary, "create a project, with a text that is wrapped");
+}
+
+#[test]
+fn argparse_choices_that_are_no_subcommands() {
+    let raw = "usage: gizmo [-h] {red,blue}\n\npositional arguments:\n  {red,blue}  pick one\n\n\
+               options:\n  -h, --help  show this help message and exit\n";
+    check(&page(raw, &[]), &["-h --help"], &["<red,blue> {red|blue}"], &[], &[]);
+}

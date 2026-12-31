@@ -1,0 +1,8 @@
+usage: gizmo [-h] {init,run} ... [files ...]
+
+positional arguments:
+  {init,run}
+  files       files to use
+
+options:
+  -h, --help  show this help message and exit

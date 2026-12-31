@@ -138,7 +138,8 @@ fn title<'a>(line: &'a Line, rest: &[Line]) -> Option<(SectionKind, &'a str, boo
         });
     }
     let letters = || text.chars().filter(|c| c.is_alphabetic());
-    if letters().count() >= 3 && letters().all(char::is_uppercase) {
+    // Only at the margin: argparse indents a `COMMAND` metavar above its list.
+    if line.indent == 0 && letters().count() >= 3 && letters().all(char::is_uppercase) {
         let kind = classify(text).unwrap_or_else(|| by_content(rest, line.indent));
         return Some((kind, text, false));
     }
@@ -261,6 +262,11 @@ mod tests {
     #[test]
     fn a_title_above_a_bracket_list() {
         assert_eq!(kinds("Options:\n[-a|--all] [--json]\n").first().map(|k| k.0), Some(SectionKind::Options));
+    }
+
+    #[test]
+    fn an_indented_capital_word_is_no_title() {
+        assert_eq!(kinds("positional arguments:\n  COMMAND\n    init  x\n").len(), 1);
     }
 
     #[test]

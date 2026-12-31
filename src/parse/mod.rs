@@ -7,6 +7,7 @@
 //! The rule for every parser: a line that is not understood becomes an
 //! [`Uncertain`] entry. It is never dropped and never guessed at.
 
+pub mod argparse;
 mod bracket;
 pub mod clap;
 pub mod cobra;
@@ -65,7 +66,7 @@ pub trait HelpParser: Sync {
 
 /// Every known parser. On a tie the earlier one wins.
 pub fn parsers() -> &'static [&'static dyn HelpParser] {
-    &[&clap::Clap, &cobra::Cobra, &generic::Generic]
+    &[&clap::Clap, &cobra::Cobra, &argparse::Argparse, &generic::Generic]
 }
 
 /// Reads a page with the parser that is surest about it.

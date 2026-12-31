@@ -1,0 +1,38 @@
+usage: gizmo run [-h] --name NAME [-o OUTPUT]
+                 [--a-very-long-option-name VALUE] [--color | --no-color]
+                 [--jobs JOBS] [--tag TAG] (--fast | --safe)
+                 [-q | --debug [AREA]] [--retries RETRIES]
+                 [--header KEY VALUE] [--host HOST [HOST ...]]
+                 [--exclude [EXCLUDE ...]]
+                 script ...
+
+Run a project.
+
+positional arguments:
+  script                script to run
+  args                  passed to the script
+
+options:
+  -h, --help            show this help message and exit
+  --name NAME           which project
+  -o, --output, --out-file OUTPUT
+                        write the result here
+  --a-very-long-option-name VALUE
+                        a flag too long for the column
+  --color, --no-color   use colours
+  --jobs JOBS           parallel jobs (default: 4)
+  --tag TAG             add a tag
+  --fast                skip checks
+  --safe                run every check
+  -q, --quiet           print nothing
+  --debug [AREA]        print details
+
+network options:
+  How to reach the server.
+
+  --retries RETRIES     retry this often
+  --header KEY VALUE    send a header
+  --host HOST [HOST ...]
+                        hosts to try
+  --exclude [EXCLUDE ...]
+                        hosts to skip

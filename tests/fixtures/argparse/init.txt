@@ -1,0 +1,11 @@
+usage: gizmo init [-h] [--template {bin,lib}] [-f] name
+
+Create a project.
+
+positional arguments:
+  name                  project name
+
+options:
+  -h, --help            show this help message and exit
+  --template {bin,lib}  what to create (default: bin)
+  -f, --force           overwrite files
