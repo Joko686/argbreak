@@ -195,7 +195,8 @@ impl Cursor {
                 return Value::Read;
             }
         }
-        let optional = self.peek() == Some('[');
+        // `[HOST/]OWNER/REPO` is one required value, not an optional one.
+        let optional = self.peek() == Some('[') && !self.glued();
         let mut words = 0;
         let mut certain = attached;
         loop {
@@ -206,7 +207,11 @@ impl Cursor {
             }
             let start = self.at;
             let bracketed = "<[{(".contains(c);
-            let word = if bracketed { self.bracketed() } else { self.word() };
+            let word = match c {
+                '[' if self.glued() => self.bracketed() + &self.word(),
+                _ if bracketed => self.bracketed(),
+                _ => self.word(),
+            };
             let shouted = !word.chars().any(char::is_lowercase);
             let sentence = !bracketed && !shouted;
             if word.is_empty() || (words > 0 && (c == '(' || sentence)) {
@@ -235,12 +240,12 @@ impl Cursor {
     }
 
     fn add_value(&mut self, flag: &mut Flag, word: &str, optional: bool) {
-        let mut name = word;
-        if let Some(shorter) = name.strip_suffix("...") {
-            flag.repeatable = true;
-            name = shorter;
-        }
-        if self.take_str("...") {
+        // `<FILE>...` and `HOST [HOST ...]` repeat. git's `<a>,<b>...` is one
+        // value of several parts, and node's `--eval=...` only stands for it.
+        let name = word.strip_suffix("...").unwrap_or(word);
+        let inner = unwrap_brackets(name);
+        let dotted = word.contains("...") && !inner.is_empty() && !inner.contains([',', '|', '[', '<']);
+        if self.take_str("...") || dotted {
             flag.repeatable = true;
         }
         let takes = if optional { Takes::OptionalValue } else { Takes::Value };
@@ -251,11 +256,26 @@ impl Cursor {
         if flag.choices.is_empty() {
             flag.choices = choices;
         }
-        let bare =
-            name.trim_start_matches(['[', '<', '=', '{', '(']).trim_end_matches([']', '>', '}', ')']).trim();
+        let bare = unwrap_brackets(name);
         if flag.value_name.is_none() && !bare.is_empty() {
             flag.value_name = Some(bare.to_owned());
         }
+    }
+
+    /// Whether the bracket that opens here is only the start of a longer word.
+    fn glued(&self) -> bool {
+        let mut depth = 0usize;
+        for (offset, c) in self.chars.iter().skip(self.at).enumerate() {
+            match c {
+                '[' => depth += 1,
+                ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 {
+                return self.peek_at(offset + 1).is_some_and(|c| c.is_alphanumeric() || c == '<');
+            }
+        }
+        false
     }
 
     /// A comma, bar or slash that leads to the next spelling.
@@ -301,6 +321,43 @@ impl Cursor {
         }
         self.word()
     }
+}
+
+/// The name inside `<x>`, `[=<x>]` or `{a,b}`. Brackets that do not enclose the
+/// whole word, as in `[host:]port`, are part of the name.
+fn unwrap_brackets(word: &str) -> &str {
+    let mut name = word.trim();
+    loop {
+        let inner = name.strip_prefix('=').or_else(|| enclosed(name));
+        let Some(inner) = inner else { break };
+        name = inner.trim().trim_end_matches(['.', ' ']);
+    }
+    name.trim_end_matches(['.', ' '])
+}
+
+fn enclosed(word: &str) -> Option<&str> {
+    let mut chars = word.chars();
+    let close = match chars.next()? {
+        '<' => '>',
+        '[' => ']',
+        '{' => '}',
+        '(' => ')',
+        _ => return None,
+    };
+    let open = word.chars().next()?;
+    let mut depth = 0usize;
+    for (at, c) in word.char_indices() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return (at + c.len_utf8() == word.len()).then(|| word.get(1..at)).flatten();
+            }
+        }
+    }
+    // No closing bracket: drop the opening one.
+    word.get(1..)
 }
 
 fn literal_default(flag: &mut Flag, literal: &str) {
@@ -357,6 +414,30 @@ mod tests {
         assert_eq!(parse("--when {a,b}").unwrap().flag.choices, ["a", "b"]);
         assert_eq!(parse("--when [a|b]").unwrap().flag.choices, ["a", "b"]);
         assert!(parse("--when <a,b>").unwrap().flag.choices.is_empty());
+    }
+
+    #[test]
+    fn brackets_inside_a_value() {
+        for (spec, takes, value) in [
+            ("-R, --repo [HOST/]OWNER/REPO", Takes::Value, "[HOST/]OWNER/REPO"),
+            ("--inspect-port=[host:]port", Takes::Value, "[host:]port"),
+            ("--inspect[=[host:]port]", Takes::OptionalValue, "[host:]port"),
+        ] {
+            let flag = parse(spec).unwrap().flag;
+            assert_eq!((flag.takes, flag.value_name.as_deref()), (takes, Some(value)), "{spec}");
+        }
+    }
+
+    #[test]
+    fn many_values_repeat_but_a_placeholder_of_dots_does_not() {
+        for spec in ["--host HOST [HOST ...]", "--exclude [EXCLUDE ...]", "--tag <tags...>"] {
+            let flag = parse(spec).unwrap().flag;
+            assert!(flag.repeatable, "{spec}");
+            assert!(!flag.value_name.unwrap().contains('.'), "{spec}");
+        }
+        assert!(!parse("-X <a>,<b>...").unwrap().flag.repeatable);
+        let flag = parse("--eval=...").unwrap().flag;
+        assert_eq!((flag.takes, flag.repeatable, flag.value_name), (Takes::Value, false, None));
     }
 
     #[test]
