@@ -436,3 +436,36 @@ fn commander_pages() {
         &[],
     );
 }
+
+#[test]
+fn go_flag_page() {
+    let read = page(include_str!("fixtures/goflag/root.txt"), &[]);
+    assert_eq!(read.dialect, Dialect::GoFlag);
+    check(
+        &read,
+        &[
+            "-color =true",
+            "-config <file>",
+            "-count <int> =5",
+            "-dry-run",
+            "-name <string> =world",
+            "-ratio <float> =0.5",
+            "-tag <value>",
+            "-timeout <duration> =30s",
+            "-v",
+        ],
+        &[],
+        &[],
+        &[],
+    );
+}
+
+#[test]
+fn go_flag_with_one_flag_and_a_long_program_path_is_still_help() {
+    let raw = "Usage of C:\\Users\\someone\\AppData\\Local\\Temp\\go-build1234567\\b001\\exe\\gizmo.exe:\n  -v\tsay more\n";
+    let help = HelpText::new(raw);
+    let read = parse::parse(&help, Context { program: "gizmo", path: &[] });
+    assert_eq!(read.summary, "");
+    assert!(parse::looks_like_help(&help, &read));
+    check(&read, &["-v"], &[], &[], &[]);
+}

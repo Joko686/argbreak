@@ -15,6 +15,7 @@ pub mod cobra;
 pub mod commander;
 pub mod describe;
 pub mod generic;
+pub mod goflag;
 pub mod layout;
 pub mod rows;
 pub mod spec;
@@ -74,6 +75,7 @@ pub fn parsers() -> &'static [&'static dyn HelpParser] {
         &argparse::Argparse,
         &click::Click,
         &commander::Commander,
+        &goflag::GoFlag,
         &generic::Generic,
     ]
 }
@@ -98,7 +100,9 @@ pub fn parse(help: &HelpText, context: Context<'_>) -> Page {
 pub fn looks_like_help(help: &HelpText, page: &Page) -> bool {
     let has_usage = help.filled().any(|l| layout::strip_usage(&l.text).is_some());
     let listed = page.flags.len() + page.subcommands.len();
-    (has_usage && help.filled().count() > 1) || listed > 1
+    // Go's flag package prints no usage line, and a program may have one flag.
+    let go = page.dialect == Dialect::GoFlag && listed > 0;
+    (has_usage && help.filled().count() > 1) || listed > 1 || go
 }
 
 /// Whether `name` can be passed to a program as a subcommand. Never true for
