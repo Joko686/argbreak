@@ -205,12 +205,12 @@ fn run(command: Command) -> Result<ExitCode, String> {
     match command {
         Command::Diff(args) => {
             let (old, new) = both(&args.old, &args.new, &args.crawl)?;
-            let report = diff::compare(&old, &new)?;
+            let report = diff::compare(&old, &new);
             finish(&report, None, &args.output)
         }
         Command::Scan(args) => {
             let (old, new) = both(&args.old, &args.new, &args.crawl)?;
-            let report = diff::compare(&old, &new)?;
+            let report = diff::compare(&old, &new);
             let found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
             finish(&report, Some(&found), &args.output)
         }
@@ -225,7 +225,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
         Command::Check(args) => {
             let old = snapshot::load(&args.snapshot)?;
             let new = read(&args.program, &args.crawl)?;
-            let report = diff::compare(&old, &new)?;
+            let report = diff::compare(&old, &new);
             if args.update {
                 snapshot::save(&args.snapshot, &new)?;
             }
