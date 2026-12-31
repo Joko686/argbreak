@@ -77,6 +77,8 @@ fn split_at_usual(line: &Line, usual: Option<usize>) -> (&str, &str) {
         && let Some(at) = usual.and_then(|column| column.checked_sub(line.indent + 1))
         && let Some((blank, ' ')) = line.text.char_indices().nth(at)
         && let Some((left, right)) = line.text.split_at_checked(blank)
+        // node: `--experimental-x, --no-x` is as long as the column is wide.
+        && !(left.ends_with(',') && right.trim_start().starts_with('-'))
     {
         return (left.trim_end(), right.trim_start());
     }
@@ -201,6 +203,12 @@ mod tests {
     fn one_blank_is_enough_at_the_usual_column() {
         let raw = "  --a      One\n  --b      Two\n  --cccccc Three words here\n";
         assert_eq!(read(raw)[2], ("--cccccc".into(), "Three words here".into()));
+    }
+
+    #[test]
+    fn a_second_spelling_at_the_usual_column_is_no_description() {
+        let raw = "  --a         One\n  --b         Two\n  --cccccccc, --no-c\n              Three\n";
+        assert_eq!(read(raw)[2], ("--cccccccc, --no-c".into(), "Three".into()));
     }
 
     #[test]
