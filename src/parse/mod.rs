@@ -1,0 +1,106 @@
+//! Reads help output into the interface model.
+//!
+//! [`HelpParser`] is the seam for framework support. A parser says how sure it is
+//! that a page is written in its layout; the surest one reads the page. The
+//! generic parser accepts everything, so no page goes unread.
+//!
+//! The rule for every parser: a line that is not understood becomes an
+//! [`Uncertain`] entry. It is never dropped and never guessed at.
+
+pub mod describe;
+pub mod generic;
+pub mod layout;
+pub mod rows;
+pub mod spec;
+pub mod text;
+pub mod usage;
+
+use crate::model::{Arg, Dialect, Flag, Lines, Uncertain};
+use text::HelpText;
+
+/// Where a help page comes from.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Context<'a> {
+    pub program: &'a str,
+    /// Subcommand names that lead to this page, empty for the program itself.
+    pub path: &'a [String],
+}
+
+/// Everything read from one help page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Page {
+    pub dialect: Dialect,
+    pub summary: String,
+    /// Version number, if the page states one.
+    pub version: Option<String>,
+    pub aliases: Vec<String>,
+    pub deprecated: bool,
+    pub flags: Vec<Flag>,
+    pub args: Vec<Arg>,
+    pub subcommands: Vec<Subcommand>,
+    pub uncertain: Vec<Uncertain>,
+    pub lines: Lines,
+}
+
+/// A command as its parent lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Subcommand {
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub summary: String,
+    pub deprecated: bool,
+}
+
+pub trait HelpParser: Sync {
+    fn dialect(&self) -> Dialect;
+
+    /// 0 for "not my layout" up to 100 for an unmistakable mark of the framework.
+    fn confidence(&self, help: &HelpText) -> u8;
+
+    fn parse(&self, help: &HelpText, context: Context<'_>) -> Page;
+}
+
+/// Every known parser. On a tie the earlier one wins.
+pub fn parsers() -> &'static [&'static dyn HelpParser] {
+    &[&generic::Generic]
+}
+
+/// Reads a page with the parser that is surest about it.
+pub fn parse(help: &HelpText, context: Context<'_>) -> Page {
+    let mut best: (&dyn HelpParser, u8) = (&generic::Generic, 0);
+    for parser in parsers() {
+        let confidence = parser.confidence(help);
+        if confidence > best.1 {
+            best = (*parser, confidence);
+        }
+    }
+    let mut page = best.0.parse(help, context);
+    page.dialect = best.0.dialect();
+    page.finish(help);
+    page
+}
+
+/// Whether the page describes an interface at all. Output without a usage line,
+/// a flag or a command is most likely not help.
+pub fn looks_like_help(help: &HelpText, page: &Page) -> bool {
+    let has_usage = help.filled().any(|l| layout::strip_usage(&l.text).is_some());
+    let listed = page.flags.len() + page.subcommands.len();
+    (has_usage && help.filled().count() > 1) || listed > 1
+}
+
+/// Whether `name` can be passed to a program as a subcommand. Never true for
+/// anything that starts with a dash, so a crawl cannot pick up stray flags.
+pub fn is_command_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || "-_.:+@".contains(c))
+        && name.len() <= 64
+}
+
+impl Page {
+    fn finish(&mut self, help: &HelpText) {
+        self.uncertain.sort_by_key(|u| u.line);
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        self.lines = Lines { total: count(help.filled().count()), uncertain: count(self.uncertain.len()) };
+    }
+}
