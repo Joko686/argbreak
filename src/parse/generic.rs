@@ -25,9 +25,22 @@ impl HelpParser for Generic {
 
 /// Reads a page by the conventions that most frameworks share.
 pub fn read(help: &HelpText, context: Context<'_>) -> Page {
+    read_with(help, context, |form| form.to_owned(), |_, _| {})
+}
+
+/// [`read`] with the two places where a framework differs: `usage` rewrites each
+/// usage form before it is read, and `fix` adjusts the page before the prose is
+/// checked for flags that no list contains.
+pub fn read_with(
+    help: &HelpText,
+    context: Context<'_>,
+    usage: fn(&str) -> String,
+    fix: impl FnOnce(&mut Page, &[Section<'_>]),
+) -> Page {
     let mut page = Page::default();
     let sections = layout::sections(help);
-    let usage = usage::merge(usage_forms(&sections, context));
+    let forms = usage_forms(&sections, context);
+    let usage = usage::merge(forms.iter().map(|f| usage::parse(&usage(f), context.path)).collect());
     let mut prose: Vec<&Line> = Vec::new();
     for section in &sections {
         match section.kind {
@@ -44,7 +57,8 @@ pub fn read(help: &HelpText, context: Context<'_>) -> Page {
     }
     apply_usage(usage, &mut page);
     preamble(&sections, context, &mut page);
-    doubt_unlisted_flags(&prose, &mut page);
+    fix(&mut page, &sections);
+    doubt_unlisted_flags(&prose, context, &mut page);
     if help.truncated {
         let last = help.lines.last().map_or(1, |l| l.number);
         page.uncertain.push(Uncertain { line: last, text: String::new(), reason: Doubt::Truncated });
@@ -53,7 +67,7 @@ pub fn read(help: &HelpText, context: Context<'_>) -> Page {
 }
 
 /// Collects the usage forms of a page, wrapped lines joined.
-pub fn usage_forms(sections: &[Section<'_>], context: Context<'_>) -> Vec<Usage> {
+pub fn usage_forms(sections: &[Section<'_>], context: Context<'_>) -> Vec<String> {
     let mut forms: Vec<String> = Vec::new();
     for section in sections.iter().filter(|s| s.kind == SectionKind::Usage) {
         let inline = section.inline.and_then(|l| layout::strip_usage(&l.text)).filter(|t| !t.is_empty());
@@ -74,7 +88,7 @@ pub fn usage_forms(sections: &[Section<'_>], context: Context<'_>) -> Vec<Usage>
             }
         }
     }
-    forms.iter().map(|f| usage::parse(f, context.path)).collect()
+    forms
 }
 
 fn program_matches(word: &str, program: &str) -> bool {
@@ -116,6 +130,16 @@ fn flag(row: &Row<'_>, page: &mut Page) -> Option<Flag> {
         describe::apply(&mut flag, row);
     }
     Some(flag)
+}
+
+fn describe_twin(twin: &mut Flag, entry: Flag) {
+    for name in entry.names {
+        if !twin.has(&name) {
+            twin.names.push(name);
+        }
+    }
+    twin.description = entry.description;
+    twin.deprecated |= entry.deprecated;
 }
 
 /// Adds a flag, or merges it if the page lists the same spelling again.
@@ -319,10 +343,10 @@ fn version(word: &str) -> Option<String> {
 
 /// Prose that names a flag which no list contains is a hint that the page has
 /// flags this parser did not see.
-fn doubt_unlisted_flags(prose: &[&Line], page: &mut Page) {
+pub fn doubt_unlisted_flags(prose: &[&Line], context: Context<'_>, page: &mut Page) {
     // Shell examples call other programs with other flags.
     for line in prose.iter().filter(|l| !l.text.starts_with("$ ")) {
-        let unlisted = mentioned_flags(&line.text)
+        let unlisted = mentioned_flags(&without_other_calls(&line.text, context.program))
             .into_iter()
             .any(|name| name != "--help" && !page.flags.iter().any(|f| f.has(&name)));
         let known = page.uncertain.iter().any(|u| u.line == line.number);
@@ -332,8 +356,50 @@ fn doubt_unlisted_flags(prose: &[&Line], page: &mut Page) {
     }
 }
 
+/// Drops quoted command lines of other commands, as in `run 'git fetch --tags'`.
+/// Their flags are not flags of this page.
+fn without_other_calls(text: &str, program: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(['`', '\'']) {
+        let (before, quoted) = rest.split_at_checked(open).unwrap_or((rest, ""));
+        kept.push_str(before);
+        let mut chars = quoted.chars();
+        let quote = chars.next().unwrap_or('`');
+        let inside = chars.as_str();
+        // An apostrophe inside a word, as in `don't`, opens nothing.
+        let opens = quote == '`' || !kept.ends_with(char::is_alphanumeric);
+        let span = inside.split_once(quote).filter(|_| opens);
+        match span {
+            Some((call, after)) if is_other_call(call, program) => rest = after,
+            _ => {
+                kept.push(quote);
+                rest = inside;
+            }
+        }
+    }
+    kept.push_str(rest);
+    kept
+}
+
+/// Two words or more that start with the name of something else.
+fn is_other_call(call: &str, program: &str) -> bool {
+    let mut words = call.split_whitespace();
+    let first = words.next().unwrap_or_default();
+    let command = first.starts_with(|c: char| c.is_ascii_lowercase()) && is_command_name(first);
+    command && !program_matches(first, program) && words.next().is_some()
+}
+
 /// Long flags in running text.
 pub fn mentioned_flags(text: &str) -> Vec<String> {
+    // A value shown for an environment variable is not a flag of the program.
+    let text = match text.split_once("[env: ") {
+        Some((before, env)) => {
+            let after = env.split_once(']').map_or("", |(_, after)| after);
+            format!("{before} {after}")
+        }
+        None => text.to_owned(),
+    };
     let words = text.split(|c: char| c.is_whitespace() || "`'\"()[]{}<>,;=|/".contains(c));
     words
         .filter_map(|word| {
@@ -432,6 +498,17 @@ mod tests {
         assert_eq!(read.summary, "Manage gizmos");
         let raw = "Python 3\nUsage: t [-f]\n\n  -f  Force\n";
         assert_eq!(page(raw, "t", &[]).version, None);
+    }
+
+    #[test]
+    fn flags_of_other_commands_in_quotes() {
+        let raw = "Usage: t\n\nOptions:\n\
+                   \x20 --a  run 'maintenance --auto' after it\n\
+                   \x20 --b  then `git fetch --tags origin`\n\
+                   \x20 --c  or `t run --missing`, don't use `--gone x`\n";
+        let page = page(raw, "t", &[]);
+        let lines: Vec<_> = page.uncertain.iter().map(|u| u.line).collect();
+        assert_eq!(lines, [6]);
     }
 
     #[test]
