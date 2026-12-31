@@ -301,9 +301,12 @@ fn prose(text: &str) -> String {
     let words: Vec<String> = clean(text)
         .split(' ')
         .map(|word| {
-            let start = word.len() - word.trim_start_matches(phrase::PUNCTUATION).len();
+            // Punctuation stays outside the code, except around `:emoji:`, whose
+            // colons are part of the word.
+            let around: &[char] = if word.starts_with(':') { &[] } else { &phrase::PUNCTUATION };
+            let start = word.len() - word.trim_start_matches(|c| around.contains(&c)).len();
             let (before, rest) = word.split_at_checked(start).unwrap_or(("", word));
-            let end = rest.trim_end_matches(phrase::PUNCTUATION).len();
+            let end = rest.trim_end_matches(|c| around.contains(&c)).len();
             let (core, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
             if is_code(word) && !core.is_empty() {
                 format!("{}{}{}", escape(before), code(core), escape(after))
