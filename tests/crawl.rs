@@ -115,3 +115,11 @@ fn output_that_is_no_help_is_an_error() {
     let pages = Pages::new(&[("root", "Done. 3 files deleted.\n")]);
     assert!(matches!(crawl_with(&pages, &options()), Err(Error::NotHelp(_))));
 }
+
+#[test]
+fn the_temporary_directory_does_not_look_like_a_default() {
+    let page = "!cwd\nUsage: fakecli [flags]\n\nFlags:\n  --root <DIR>  Start [default: HERE]\n";
+    let pages = Pages::new(&[("root", page)]);
+    let tool = crawl_with(&pages, &options()).unwrap().interface;
+    assert_eq!(tool.commands[""].flags[0].default.as_deref(), Some("."));
+}

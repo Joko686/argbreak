@@ -37,6 +37,10 @@ fn main() {
             std::fs::write("leftover", "x").unwrap();
             print!("{}", page.trim_start_matches("!write\n"));
         }
+        "!cwd" => {
+            let here = std::env::current_dir().unwrap();
+            print!("{}", page.trim_start_matches("!cwd\n").replace("HERE", &here.to_string_lossy()));
+        }
         _ => print!("{page}"),
     }
 }

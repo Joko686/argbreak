@@ -1,0 +1,87 @@
+name: argbreak
+description: Comment on a pull request when it breaks the command line of a program or the scripts that use it
+author: Joko686
+branding:
+  icon: git-pull-request
+  color: orange
+
+inputs:
+  old:
+    description: The version that scripts use today, as a snapshot file (.json) or a command line
+    required: true
+  new:
+    description: The version to compare with it, as a snapshot file (.json) or a command line
+    required: true
+  scripts:
+    description: Files and directories to search for calls that break, one per line
+    default: ""
+  name:
+    description: Name that scripts use for the program, if it differs from the file name
+    default: ""
+  old-version:
+    description: Version number of the old program, to check the size of the release
+    default: ""
+  new-version:
+    description: Version number of the new program
+    default: ""
+  crawl-options:
+    description: More options for reading the help pages, such as --help-command or --timeout 30
+    default: ""
+  fail-on:
+    description: Lowest severity that fails the job (breaking, risky, uncertain or never)
+    default: breaking
+  comment:
+    description: When to comment on the pull request (changes, always or never)
+    default: changes
+  token:
+    description: Token for the comment, needs the permission pull-requests write
+    default: ${{ github.token }}
+  version:
+    description: Release of argbreak to install, such as v0.1.0. The default is the release of this action.
+    default: ""
+  binary:
+    description: Path of an argbreak binary to use instead of a release
+    default: ""
+
+outputs:
+  breaking:
+    description: Number of breaking changes
+    value: ${{ steps.run.outputs.breaking }}
+  risky:
+    description: Number of risky changes
+    value: ${{ steps.run.outputs.risky }}
+  bump:
+    description: Suggested version bump (major, minor or patch)
+    value: ${{ steps.run.outputs.bump }}
+  report:
+    description: Path of the Markdown report
+    value: ${{ steps.run.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/install.sh"
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        BINARY: ${{ inputs.binary }}
+        VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        REPOSITORY: ${{ github.action_repository }}
+    - id: run
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ARGBREAK: ${{ steps.install.outputs.path }}
+        OLD: ${{ inputs.old }}
+        NEW: ${{ inputs.new }}
+        SCRIPTS: ${{ inputs.scripts }}
+        NAME: ${{ inputs.name }}
+        OLD_VERSION: ${{ inputs.old-version }}
+        NEW_VERSION: ${{ inputs.new-version }}
+        CRAWL_OPTIONS: ${{ inputs.crawl-options }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        COMMENT: ${{ inputs.comment }}
+        PULL_REQUEST: ${{ github.event.pull_request.number }}

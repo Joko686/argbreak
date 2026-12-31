@@ -31,12 +31,13 @@ pub fn command(report: &Report, path: &str) -> String {
     if path.is_empty() { program.to_owned() } else { format!("{program} {path}") }
 }
 
-/// The replacement to suggest, unless the message of a rename already names it.
+/// The replacement to suggest, unless the message already says so.
 pub fn replacement(finding: &Finding) -> Option<&str> {
     let replacement = finding.replacement.as_deref().filter(|r| !r.is_empty())?;
-    let renamed = matches!(finding.kind, Kind::CommandRenamed | Kind::FlagRenamed);
+    // A flag that changed its meaning is named in the message without advice.
+    let advises = matches!(finding.kind, Kind::CommandRenamed | Kind::FlagRenamed | Kind::FlagAliasRemoved);
     let said = finding.message.split_whitespace().any(|word| word.trim_matches(PUNCTUATION) == replacement);
-    (!(renamed && said)).then_some(replacement)
+    (!(advises && said)).then_some(replacement)
 }
 
 /// What can cling to a word in a sentence.

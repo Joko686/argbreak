@@ -19,7 +19,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
@@ -32,15 +32,58 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
+      # The action from this commit, with a release that breaks a script.
+      - id: argbreak
+        continue-on-error: true
+        uses: ./
+        with:
+          binary: target/debug/argbreak
+          old: tests/action/old.json
+          new: tests/action/new.json
+          old-version: 1.4.0
+          new-version: 1.5.0
+          scripts: tests/action/deploy.sh
+          comment: never
+      - shell: bash
+        env:
+          RESULT: ${{ steps.argbreak.outcome }} ${{ steps.argbreak.outputs.breaking }} ${{ steps.argbreak.outputs.bump }}
+          REPORT: ${{ steps.argbreak.outputs.report }}
+        run: |
+          echo "$RESULT"
+          test "$RESULT" = "failure 2 major"
+          grep -F 'tests/action/deploy.sh:4' "$REPORT"
 
   msrv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install 1.88 --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo +1.88 check --locked
+
+  # argbreak keeps its own promises: the committed snapshot is what users rely on.
+  # After an intended change, run
+  # `cargo run -- check .github/argbreak.json target/debug/argbreak --update`.
+  interface:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked
+      - uses: ./
+        with:
+          binary: target/debug/argbreak
+          old: .github/argbreak.json
+          new: target/debug/argbreak
+          comment: always
+          scripts: |
+            README.md
+            action

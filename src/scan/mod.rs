@@ -286,6 +286,7 @@ impl Scan<'_> {
                 Kind::ArgAdded | Kind::ArgRequired if fits_before && given < needed => {
                     self.hit(word, finding, found);
                 }
+                Kind::ArgMoved if given > 1 => self.hit(word, finding, found),
                 Kind::ArgRemoved | Kind::ArgSingle if !open && given > after.args.len() => {
                     let extra = call.positionals.get(after.args.len()).copied().unwrap_or(word);
                     self.hit(extra, finding, found);

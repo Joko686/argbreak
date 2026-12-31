@@ -1,0 +1,844 @@
+{
+  "schema": 1,
+  "name": "argbreak",
+  "commands": {
+    "": {
+      "summary": "Find out whether a new version of a command-line program breaks the scripts that use it",
+      "dialect": "generic",
+      "status": {
+        "state": "read"
+      },
+      "flags": [
+        {
+          "names": [
+            "--old-version"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of OLD, to check the size of the release"
+        },
+        {
+          "names": [
+            "--new-version"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of NEW"
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "default": "text",
+          "choices": [
+            "text",
+            "markdown",
+            "json"
+          ],
+          "description": "Output format [default: text] [possible values: text, markdown, json]"
+        },
+        {
+          "names": [
+            "--json"
+          ],
+          "description": "Short for --format json"
+        },
+        {
+          "names": [
+            "-a",
+            "--all"
+          ],
+          "description": "Also show compatible changes and every help line in doubt"
+        },
+        {
+          "names": [
+            "--fail-on"
+          ],
+          "takes": "value",
+          "value_name": "SEVERITY",
+          "default": "breaking",
+          "choices": [
+            "breaking",
+            "risky",
+            "uncertain",
+            "never"
+          ],
+          "description": "Lowest severity that gives exit status 1 Possible values: - breaking:  Changes that make a working command line fail - risky:     Also changes that can alter the result - uncertain: Also help text that could not be read - never:     Always exit with 0 unless there is an error [default: breaking]"
+        },
+        {
+          "names": [
+            "--color"
+          ],
+          "takes": "value",
+          "value_name": "WHEN",
+          "default": "auto",
+          "choices": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "description": "When to use colour [default: auto] [possible values: auto, always, never]"
+        },
+        {
+          "names": [
+            "--help-flag"
+          ],
+          "takes": "value",
+          "value_name": "FLAG",
+          "default": "--help",
+          "description": "Flag that prints help [default: --help]"
+        },
+        {
+          "names": [
+            "--help-command"
+          ],
+          "description": "Ask with `tool help sub` instead of `tool sub --help`"
+        },
+        {
+          "names": [
+            "--timeout"
+          ],
+          "takes": "value",
+          "value_name": "SECONDS",
+          "default": "10",
+          "description": "Seconds to wait for each help page, three times as long for the first [default: 10]"
+        },
+        {
+          "names": [
+            "--max-depth"
+          ],
+          "takes": "value",
+          "value_name": "LEVELS",
+          "default": "4",
+          "description": "Levels of subcommands to follow [default: 4]"
+        },
+        {
+          "names": [
+            "--max-commands"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "default": "1000",
+          "description": "Most help pages to read per version [default: 1000]"
+        },
+        {
+          "names": [
+            "-j",
+            "--jobs"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "description": "Help pages to read at the same time, by default up to 8"
+        },
+        {
+          "names": [
+            "--skip"
+          ],
+          "takes": "value",
+          "value_name": "COMMAND",
+          "description": "Subcommand to leave out, such as \"plugin run\""
+        },
+        {
+          "names": [
+            "--workdir"
+          ],
+          "takes": "value",
+          "value_name": "DIR",
+          "description": "Run the program in this directory instead of an empty temporary one"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "description": "Print help (see a summary with '-h')"
+        },
+        {
+          "names": [
+            "-V",
+            "--version"
+          ],
+          "description": "Print version"
+        }
+      ],
+      "lines": {
+        "total": 67,
+        "uncertain": 0
+      }
+    },
+    "check": {
+      "summary": "Compare a program with its committed snapshot",
+      "dialect": "generic",
+      "status": {
+        "state": "read"
+      },
+      "flags": [
+        {
+          "names": [
+            "--update"
+          ],
+          "description": "Write the current interface to the snapshot file"
+        },
+        {
+          "names": [
+            "--release"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of PROGRAM, if the help text does not state it"
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "default": "text",
+          "choices": [
+            "text",
+            "markdown",
+            "json"
+          ],
+          "description": "Output format [default: text] [possible values: text, markdown, json]"
+        },
+        {
+          "names": [
+            "--json"
+          ],
+          "description": "Short for --format json"
+        },
+        {
+          "names": [
+            "-a",
+            "--all"
+          ],
+          "description": "Also show compatible changes and every help line in doubt"
+        },
+        {
+          "names": [
+            "--fail-on"
+          ],
+          "takes": "value",
+          "value_name": "SEVERITY",
+          "default": "breaking",
+          "choices": [
+            "breaking",
+            "risky",
+            "uncertain",
+            "never"
+          ],
+          "description": "Lowest severity that gives exit status 1 Possible values: - breaking:  Changes that make a working command line fail - risky:     Also changes that can alter the result - uncertain: Also help text that could not be read - never:     Always exit with 0 unless there is an error [default: breaking]"
+        },
+        {
+          "names": [
+            "--color"
+          ],
+          "takes": "value",
+          "value_name": "WHEN",
+          "default": "auto",
+          "choices": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "description": "When to use colour [default: auto] [possible values: auto, always, never]"
+        },
+        {
+          "names": [
+            "--help-flag"
+          ],
+          "takes": "value",
+          "value_name": "FLAG",
+          "default": "--help",
+          "description": "Flag that prints help [default: --help]"
+        },
+        {
+          "names": [
+            "--help-command"
+          ],
+          "description": "Ask with `tool help sub` instead of `tool sub --help`"
+        },
+        {
+          "names": [
+            "--timeout"
+          ],
+          "takes": "value",
+          "value_name": "SECONDS",
+          "default": "10",
+          "description": "Seconds to wait for each help page, three times as long for the first [default: 10]"
+        },
+        {
+          "names": [
+            "--max-depth"
+          ],
+          "takes": "value",
+          "value_name": "LEVELS",
+          "default": "4",
+          "description": "Levels of subcommands to follow [default: 4]"
+        },
+        {
+          "names": [
+            "--max-commands"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "default": "1000",
+          "description": "Most help pages to read per version [default: 1000]"
+        },
+        {
+          "names": [
+            "-j",
+            "--jobs"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "description": "Help pages to read at the same time, by default up to 8"
+        },
+        {
+          "names": [
+            "--skip"
+          ],
+          "takes": "value",
+          "value_name": "COMMAND",
+          "description": "Subcommand to leave out, such as \"plugin run\""
+        },
+        {
+          "names": [
+            "--workdir"
+          ],
+          "takes": "value",
+          "value_name": "DIR",
+          "description": "Run the program in this directory instead of an empty temporary one"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "description": "Print help (see a summary with '-h')"
+        }
+      ],
+      "args": [
+        {
+          "name": "SNAPSHOT",
+          "required": true
+        },
+        {
+          "name": "PROGRAM",
+          "required": true
+        }
+      ],
+      "lines": {
+        "total": 54,
+        "uncertain": 0
+      }
+    },
+    "diff": {
+      "summary": "Compare two versions (same as `argbreak OLD NEW`)",
+      "dialect": "generic",
+      "status": {
+        "state": "read"
+      },
+      "flags": [
+        {
+          "names": [
+            "--old-version"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of OLD, to check the size of the release"
+        },
+        {
+          "names": [
+            "--new-version"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of NEW"
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "default": "text",
+          "choices": [
+            "text",
+            "markdown",
+            "json"
+          ],
+          "description": "Output format [default: text] [possible values: text, markdown, json]"
+        },
+        {
+          "names": [
+            "--json"
+          ],
+          "description": "Short for --format json"
+        },
+        {
+          "names": [
+            "-a",
+            "--all"
+          ],
+          "description": "Also show compatible changes and every help line in doubt"
+        },
+        {
+          "names": [
+            "--fail-on"
+          ],
+          "takes": "value",
+          "value_name": "SEVERITY",
+          "default": "breaking",
+          "choices": [
+            "breaking",
+            "risky",
+            "uncertain",
+            "never"
+          ],
+          "description": "Lowest severity that gives exit status 1 Possible values: - breaking:  Changes that make a working command line fail - risky:     Also changes that can alter the result - uncertain: Also help text that could not be read - never:     Always exit with 0 unless there is an error [default: breaking]"
+        },
+        {
+          "names": [
+            "--color"
+          ],
+          "takes": "value",
+          "value_name": "WHEN",
+          "default": "auto",
+          "choices": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "description": "When to use colour [default: auto] [possible values: auto, always, never]"
+        },
+        {
+          "names": [
+            "--help-flag"
+          ],
+          "takes": "value",
+          "value_name": "FLAG",
+          "default": "--help",
+          "description": "Flag that prints help [default: --help]"
+        },
+        {
+          "names": [
+            "--help-command"
+          ],
+          "description": "Ask with `tool help sub` instead of `tool sub --help`"
+        },
+        {
+          "names": [
+            "--timeout"
+          ],
+          "takes": "value",
+          "value_name": "SECONDS",
+          "default": "10",
+          "description": "Seconds to wait for each help page, three times as long for the first [default: 10]"
+        },
+        {
+          "names": [
+            "--max-depth"
+          ],
+          "takes": "value",
+          "value_name": "LEVELS",
+          "default": "4",
+          "description": "Levels of subcommands to follow [default: 4]"
+        },
+        {
+          "names": [
+            "--max-commands"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "default": "1000",
+          "description": "Most help pages to read per version [default: 1000]"
+        },
+        {
+          "names": [
+            "-j",
+            "--jobs"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "description": "Help pages to read at the same time, by default up to 8"
+        },
+        {
+          "names": [
+            "--skip"
+          ],
+          "takes": "value",
+          "value_name": "COMMAND",
+          "description": "Subcommand to leave out, such as \"plugin run\""
+        },
+        {
+          "names": [
+            "--workdir"
+          ],
+          "takes": "value",
+          "value_name": "DIR",
+          "description": "Run the program in this directory instead of an empty temporary one"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "description": "Print help (see a summary with '-h')"
+        }
+      ],
+      "args": [
+        {
+          "name": "OLD",
+          "required": true
+        },
+        {
+          "name": "NEW",
+          "required": true
+        }
+      ],
+      "lines": {
+        "total": 54,
+        "uncertain": 0
+      }
+    },
+    "help": {
+      "summary": "Print this message or the help of the given subcommand(s)",
+      "dialect": "generic",
+      "status": {
+        "state": "skipped"
+      },
+      "lines": {
+        "total": 0,
+        "uncertain": 0
+      }
+    },
+    "parse": {
+      "summary": "Show how a help text is read, to report parser problems",
+      "dialect": "generic",
+      "status": {
+        "state": "read"
+      },
+      "flags": [
+        {
+          "names": [
+            "--name"
+          ],
+          "takes": "value",
+          "value_name": "NAME",
+          "description": "Program name the text belongs to [default: \"\"]"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "description": "Print help"
+        }
+      ],
+      "args": [
+        {
+          "name": "FILE"
+        }
+      ],
+      "lines": {
+        "total": 7,
+        "uncertain": 0
+      }
+    },
+    "scan": {
+      "summary": "Compare two versions and list the script lines that are affected",
+      "dialect": "generic",
+      "status": {
+        "state": "read"
+      },
+      "flags": [
+        {
+          "names": [
+            "--name"
+          ],
+          "takes": "value",
+          "value_name": "NAME",
+          "description": "Name that scripts use, if it is not the file name of OLD or NEW"
+        },
+        {
+          "names": [
+            "--old-version"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of OLD, to check the size of the release"
+        },
+        {
+          "names": [
+            "--new-version"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number of NEW"
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "default": "text",
+          "choices": [
+            "text",
+            "markdown",
+            "json"
+          ],
+          "description": "Output format [default: text] [possible values: text, markdown, json]"
+        },
+        {
+          "names": [
+            "--json"
+          ],
+          "description": "Short for --format json"
+        },
+        {
+          "names": [
+            "-a",
+            "--all"
+          ],
+          "description": "Also show compatible changes and every help line in doubt"
+        },
+        {
+          "names": [
+            "--fail-on"
+          ],
+          "takes": "value",
+          "value_name": "SEVERITY",
+          "default": "breaking",
+          "choices": [
+            "breaking",
+            "risky",
+            "uncertain",
+            "never"
+          ],
+          "description": "Lowest severity that gives exit status 1 Possible values: - breaking:  Changes that make a working command line fail - risky:     Also changes that can alter the result - uncertain: Also help text that could not be read - never:     Always exit with 0 unless there is an error [default: breaking]"
+        },
+        {
+          "names": [
+            "--color"
+          ],
+          "takes": "value",
+          "value_name": "WHEN",
+          "default": "auto",
+          "choices": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "description": "When to use colour [default: auto] [possible values: auto, always, never]"
+        },
+        {
+          "names": [
+            "--help-flag"
+          ],
+          "takes": "value",
+          "value_name": "FLAG",
+          "default": "--help",
+          "description": "Flag that prints help [default: --help]"
+        },
+        {
+          "names": [
+            "--help-command"
+          ],
+          "description": "Ask with `tool help sub` instead of `tool sub --help`"
+        },
+        {
+          "names": [
+            "--timeout"
+          ],
+          "takes": "value",
+          "value_name": "SECONDS",
+          "default": "10",
+          "description": "Seconds to wait for each help page, three times as long for the first [default: 10]"
+        },
+        {
+          "names": [
+            "--max-depth"
+          ],
+          "takes": "value",
+          "value_name": "LEVELS",
+          "default": "4",
+          "description": "Levels of subcommands to follow [default: 4]"
+        },
+        {
+          "names": [
+            "--max-commands"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "default": "1000",
+          "description": "Most help pages to read per version [default: 1000]"
+        },
+        {
+          "names": [
+            "-j",
+            "--jobs"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "description": "Help pages to read at the same time, by default up to 8"
+        },
+        {
+          "names": [
+            "--skip"
+          ],
+          "takes": "value",
+          "value_name": "COMMAND",
+          "description": "Subcommand to leave out, such as \"plugin run\""
+        },
+        {
+          "names": [
+            "--workdir"
+          ],
+          "takes": "value",
+          "value_name": "DIR",
+          "description": "Run the program in this directory instead of an empty temporary one"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "description": "Print help (see a summary with '-h')"
+        }
+      ],
+      "args": [
+        {
+          "name": "OLD",
+          "required": true
+        },
+        {
+          "name": "NEW",
+          "required": true
+        },
+        {
+          "name": "PATHS",
+          "required": true,
+          "repeatable": true
+        }
+      ],
+      "lines": {
+        "total": 58,
+        "uncertain": 0
+      }
+    },
+    "snapshot": {
+      "summary": "Write the interface of a program to a file that can be committed",
+      "dialect": "generic",
+      "status": {
+        "state": "read"
+      },
+      "flags": [
+        {
+          "names": [
+            "-o",
+            "--output"
+          ],
+          "takes": "value",
+          "value_name": "FILE",
+          "description": "File to write, standard output if left out"
+        },
+        {
+          "names": [
+            "--release"
+          ],
+          "takes": "value",
+          "value_name": "VERSION",
+          "description": "Version number to record, if the help text does not state it"
+        },
+        {
+          "names": [
+            "--help-flag"
+          ],
+          "takes": "value",
+          "value_name": "FLAG",
+          "default": "--help",
+          "description": "Flag that prints help [default: --help]"
+        },
+        {
+          "names": [
+            "--help-command"
+          ],
+          "description": "Ask with `tool help sub` instead of `tool sub --help`"
+        },
+        {
+          "names": [
+            "--timeout"
+          ],
+          "takes": "value",
+          "value_name": "SECONDS",
+          "default": "10",
+          "description": "Seconds to wait for each help page, three times as long for the first [default: 10]"
+        },
+        {
+          "names": [
+            "--max-depth"
+          ],
+          "takes": "value",
+          "value_name": "LEVELS",
+          "default": "4",
+          "description": "Levels of subcommands to follow [default: 4]"
+        },
+        {
+          "names": [
+            "--max-commands"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "default": "1000",
+          "description": "Most help pages to read per version [default: 1000]"
+        },
+        {
+          "names": [
+            "-j",
+            "--jobs"
+          ],
+          "takes": "value",
+          "value_name": "COUNT",
+          "description": "Help pages to read at the same time, by default up to 8"
+        },
+        {
+          "names": [
+            "--skip"
+          ],
+          "takes": "value",
+          "value_name": "COMMAND",
+          "description": "Subcommand to leave out, such as \"plugin run\""
+        },
+        {
+          "names": [
+            "--workdir"
+          ],
+          "takes": "value",
+          "value_name": "DIR",
+          "description": "Run the program in this directory instead of an empty temporary one"
+        },
+        {
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "description": "Print help"
+        }
+      ],
+      "args": [
+        {
+          "name": "PROGRAM",
+          "required": true
+        }
+      ],
+      "lines": {
+        "total": 16,
+        "uncertain": 0
+      }
+    }
+  }
+}

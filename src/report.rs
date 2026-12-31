@@ -117,6 +117,8 @@ pub enum Kind {
     ArgRemoved,
     ArgRequired,
     ArgOptional,
+    /// The same arguments in another order.
+    ArgMoved,
     ArgSingle,
     ArgRepeatable,
 }
