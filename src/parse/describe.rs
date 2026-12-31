@@ -90,7 +90,9 @@ fn notes(text: &str) -> Vec<&str> {
 fn read_note(note: &str, facts: &mut Facts) {
     // click: `[default: 1; required]`
     for part in note.split("; ") {
-        let part = part.trim();
+        // commander: `(default: 4, env: JOBS)`
+        let cut = [", env: ", ", preset: "].iter().filter_map(|mark| part.find(mark)).min();
+        let part = cut.and_then(|at| part.get(..at)).unwrap_or(part).trim();
         if let Some(value) = after(part, &["default:", "default=", "default is ", "defaults to ", "default "])
         {
             // commander: `(choices: "a", "b", default: "a")` is handled below.
@@ -158,6 +160,8 @@ mod tests {
             ("Size [env: SIZE=] [default: 3]", "3"),
             ("Size  [default: 3; required]", "3"),
             ("Size (default [a,b])", "[a,b]"),
+            ("Size (default: 4, env: SIZE)", "4"),
+            ("Size (default: \"a\", preset: \"b\")", "a"),
         ] {
             assert_eq!(default(text).as_deref(), Some(value), "{text}");
         }
