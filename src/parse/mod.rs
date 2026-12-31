@@ -12,6 +12,7 @@ mod bracket;
 pub mod clap;
 pub mod click;
 pub mod cobra;
+pub mod commander;
 pub mod describe;
 pub mod generic;
 pub mod layout;
@@ -67,7 +68,14 @@ pub trait HelpParser: Sync {
 
 /// Every known parser. On a tie the earlier one wins.
 pub fn parsers() -> &'static [&'static dyn HelpParser] {
-    &[&clap::Clap, &cobra::Cobra, &argparse::Argparse, &click::Click, &generic::Generic]
+    &[
+        &clap::Clap,
+        &cobra::Cobra,
+        &argparse::Argparse,
+        &click::Click,
+        &commander::Commander,
+        &generic::Generic,
+    ]
 }
 
 /// Reads a page with the parser that is surest about it.

@@ -388,3 +388,51 @@ fn click_wrapped_cells_that_are_not_text_are_reported() {
     let read = page(raw, &[]);
     assert_eq!(read.uncertain.iter().map(|u| u.line).collect::<Vec<_>>(), [4]);
 }
+
+#[test]
+fn commander_pages() {
+    let root = page(include_str!("fixtures/commander/root.txt"), &[]);
+    assert_eq!(root.dialect, Dialect::Commander);
+    check(
+        &root,
+        &["-V --version", "-v --verbose", "--config <file> =gizmo.toml", "-h --help"],
+        &[],
+        &["init new", "run", "help"],
+        &[],
+    );
+    let init = page(include_str!("fixtures/commander/init.txt"), &["init"]);
+    assert_eq!(init.aliases, ["new"]);
+    check(
+        &init,
+        &[
+            "-t --template <kind> =bin {bin|lib}",
+            "--no-color",
+            "-f --force",
+            "-h --help",
+            "-V --version global",
+            "-v --verbose global",
+            "--config <file> =gizmo.toml global",
+        ],
+        &["<name>", "[dir]"],
+        &[],
+        &[],
+    );
+    check(
+        &page(include_str!("fixtures/commander/run.txt"), &["run"]),
+        &[
+            "--name <name>",
+            "-j --jobs <n> =4",
+            "--debug [area]",
+            "--tag <tags> repeat",
+            "--mode <mode> =safe {fast|safe|paranoid}",
+            "--old deprecated",
+            "-h --help",
+            "-V --version global",
+            "-v --verbose global",
+            "--config <file> =gizmo.toml global",
+        ],
+        &["<script>", "[args]..."],
+        &[],
+        &[],
+    );
+}

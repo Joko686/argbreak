@@ -1,0 +1,14 @@
+Usage: gizmo [options] [command]
+
+Manage gizmos.
+
+Options:
+  -V, --version                     output the version number
+  -v, --verbose                     say more
+  --config <file>                   settings file (default: "gizmo.toml")
+  -h, --help                        display help for command
+
+Commands:
+  init|new [options] <name> [dir]   create a project
+  run [options] <script> [args...]  run a project
+  help [command]                    display help for command
