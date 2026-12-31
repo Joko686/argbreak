@@ -36,27 +36,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
-
-  msrv:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install 1.88 --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo +1.88 check --locked
-
-  # The action from this commit, with a release that breaks a script.
-  action:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked
+      # The action from this commit, with a release that breaks a script.
       - id: argbreak
         continue-on-error: true
         uses: ./
@@ -76,6 +56,14 @@ jobs:
           echo "$RESULT"
           test "$RESULT" = "failure 2 major"
           grep -F 'tests/action/deploy.sh:4' "$REPORT"
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.88 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo +1.88 check --locked
 
   # argbreak keeps its own promises: the committed snapshot is what users rely on.
   # After an intended change, run
