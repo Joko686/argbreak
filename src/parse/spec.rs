@@ -20,6 +20,7 @@ pub fn parse(spec: &str) -> Option<Spec<'_>> {
     let mut cursor = Cursor::new(spec);
     let mut flag = Flag::default();
     let mut complete = true;
+    let mut spellings = 0;
     let mut after_long = false;
     loop {
         cursor.skip_blanks();
@@ -41,6 +42,12 @@ pub fn parse(spec: &str) -> Option<Spec<'_>> {
         }
         let names = cursor.name();
         if names.is_empty() {
+            complete = false;
+            break;
+        }
+        // No real entry has this many. It bounds the work on a broken page.
+        spellings += 1;
+        if spellings > MOST_NAMES {
             complete = false;
             break;
         }
@@ -67,6 +74,11 @@ pub fn parse(spec: &str) -> Option<Spec<'_>> {
     let rest = text.get(start..).unwrap_or_default().trim();
     (!flag.names.is_empty()).then_some(Spec { flag, rest, complete })
 }
+
+const MOST_NAMES: usize = 64;
+/// How far a closing bracket is searched for. Placeholders are short, and a
+/// line full of `[` must not take quadratic time.
+const REACH: usize = 512;
 
 /// The alternatives in `{a,b}`, `<a|b>`, `[a|b]` or `a|b`.
 pub fn choices(placeholder: &str) -> Vec<String> {
@@ -224,16 +236,16 @@ impl Cursor {
             };
             let shouted = !word.chars().any(char::is_lowercase);
             let sentence = !bracketed && !shouted;
-            if word.is_empty() || (words > 0 && (c == '(' || sentence)) {
+            let endless = words >= MOST_NAMES;
+            if word.is_empty() || endless || (words > 0 && (c == '(' || sentence)) {
                 self.at = start;
                 return if certain { Value::Description } else { Value::Unclear };
             }
             if words == 0 && sentence && !attached {
                 // `--force remove it`: is `remove` the value or a description?
                 // Only a single word, as in `--output string`, is clear.
-                let more = self.chars.get(self.at..).unwrap_or_default();
-                let more: String = more.iter().collect();
-                let next = more.trim_start();
+                let after = self.chars.get(self.at..).unwrap_or_default().iter();
+                let next: String = after.skip_while(|c| c.is_whitespace()).take(4).collect();
                 if !next.is_empty()
                     && !next.starts_with(['-', ',', '|', '/', '<', '['])
                     && !next.starts_with("or -")
@@ -275,7 +287,7 @@ impl Cursor {
     /// Whether the bracket that opens here is only the start of a longer word.
     fn glued(&self) -> bool {
         let mut depth = 0usize;
-        for (offset, c) in self.chars.iter().skip(self.at).enumerate() {
+        for (offset, c) in self.chars.iter().skip(self.at).take(REACH).enumerate() {
             match c {
                 '[' => depth += 1,
                 ']' => depth = depth.saturating_sub(1),
@@ -317,7 +329,7 @@ impl Cursor {
     fn bracketed(&mut self) -> String {
         let mut depth = 0usize;
         let mut word = String::new();
-        for (offset, c) in self.chars.iter().skip(self.at).enumerate() {
+        for (offset, c) in self.chars.iter().skip(self.at).take(REACH).enumerate() {
             word.push(*c);
             match c {
                 '<' | '[' | '{' | '(' => depth += 1,

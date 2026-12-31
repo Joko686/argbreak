@@ -22,6 +22,8 @@ pub mod spec;
 pub mod text;
 pub mod usage;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::model::{Arg, Dialect, Flag, Lines, Uncertain};
 use text::HelpText;
 
@@ -47,6 +49,16 @@ pub struct Page {
     pub subcommands: Vec<Subcommand>,
     pub uncertain: Vec<Uncertain>,
     pub lines: Lines,
+    index: Index,
+}
+
+/// Finds flags and commands by name without searching the lists, so that a huge
+/// page takes no longer per entry than a small one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Index {
+    /// Spelling to position in `flags`.
+    flags: BTreeMap<String, usize>,
+    commands: BTreeSet<String>,
 }
 
 /// A command as its parent lists it.
@@ -115,6 +127,23 @@ pub fn is_command_name(name: &str) -> bool {
 }
 
 impl Page {
+    /// The listed flag with this spelling.
+    fn flag_mut(&mut self, name: &str) -> Option<&mut Flag> {
+        let at = *self.index.flags.get(name)?;
+        self.flags.get_mut(at)
+    }
+
+    fn has_command(&self, name: &str) -> bool {
+        self.index.commands.contains(name)
+    }
+
+    /// Lists a command unless its name is listed already.
+    fn add_command(&mut self, command: Subcommand) {
+        if self.index.commands.insert(command.name.clone()) {
+            self.subcommands.push(command);
+        }
+    }
+
     fn finish(&mut self, help: &HelpText) {
         self.uncertain.sort_by_key(|u| u.line);
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);

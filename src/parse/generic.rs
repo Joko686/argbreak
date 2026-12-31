@@ -1,5 +1,7 @@
 //! Reads any sectioned help page. Framework parsers build on [`read`].
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::layout::{self, Section, SectionKind};
 use super::rows::{self, Item, Row};
 use super::text::{HelpText, Line};
@@ -105,7 +107,7 @@ pub fn flags<'a>(body: &'a [Line], global: bool, page: &mut Page, prose: &mut Ve
     for (mut flag, number) in bracketed {
         flag.global = global;
         // `--color|--no-color|--color always`: with and without a value.
-        match page.flags.iter_mut().find(|f| f.names.iter().any(|n| flag.has(n))) {
+        match twin(page, &flag) {
             Some(twin) if twin.takes != flag.takes => twin.takes = Takes::OptionalValue,
             _ => add_flag(flag, &Line { number, indent: 0, text: String::new() }, page),
         }
@@ -117,9 +119,8 @@ pub fn flags<'a>(body: &'a [Line], global: bool, page: &mut Page, prose: &mut Ve
                 if let Some(mut flag) = flag(&row, page) {
                     flag.global = global;
                     // The entries below npm's brackets only describe the flags.
-                    let described = |f: &&mut Flag| npm && f.names.iter().any(|n| flag.has(n));
-                    match page.flags.iter_mut().find(described) {
-                        Some(twin) if flag.takes == Takes::Nothing => describe_twin(twin, flag),
+                    match twin_at(page, &flag).filter(|_| npm) {
+                        Some(at) if flag.takes == Takes::Nothing => describe_twin(at, flag, page),
                         _ => add_flag(flag, row.line, page),
                     }
                 }
@@ -148,30 +149,45 @@ fn flag(row: &Row<'_>, page: &mut Page) -> Option<Flag> {
     Some(flag)
 }
 
-fn describe_twin(twin: &mut Flag, entry: Flag) {
-    for name in entry.names {
-        if !twin.has(&name) {
-            twin.names.push(name);
-        }
-    }
+fn describe_twin(at: usize, entry: Flag, page: &mut Page) {
+    merge_names(at, entry.names, page);
+    let Some(twin) = page.flags.get_mut(at) else { return };
     twin.description = entry.description;
     twin.deprecated |= entry.deprecated;
 }
 
 /// Adds a flag, or merges it if the page lists the same spelling again.
 pub fn add_flag(flag: Flag, line: &Line, page: &mut Page) {
-    let twin = page.flags.iter_mut().find(|f| f.names.iter().any(|n| flag.has(n)));
-    let Some(twin) = twin else {
+    let Some(at) = twin_at(page, &flag) else {
+        let at = page.flags.len();
+        page.index.flags.extend(flag.names.iter().map(|n| (n.clone(), at)));
         page.flags.push(flag);
         return;
     };
+    let Some(twin) = page.flags.get_mut(at) else { return };
     if twin.takes != flag.takes {
         page.uncertain.push(doubt(line, Doubt::ConflictingFlag));
         return;
     }
-    for name in flag.names {
-        if !twin.has(&name) {
-            twin.names.push(name);
+    merge_names(at, flag.names, page);
+}
+
+/// The position of the first listed flag that shares a spelling with `flag`.
+fn twin_at(page: &Page, flag: &Flag) -> Option<usize> {
+    flag.names.iter().filter_map(|n| page.index.flags.get(n)).min().copied()
+}
+
+fn twin<'a>(page: &'a mut Page, flag: &Flag) -> Option<&'a mut Flag> {
+    let at = twin_at(page, flag)?;
+    page.flags.get_mut(at)
+}
+
+fn merge_names(at: usize, names: Vec<String>, page: &mut Page) {
+    let Some(flag) = page.flags.get_mut(at) else { return };
+    for name in names {
+        // The index also answers whether this flag has the name already.
+        if *page.index.flags.entry(name.clone()).or_insert(at) == at && !flag.has(&name) {
+            flag.names.push(name);
         }
     }
 }
@@ -207,10 +223,7 @@ pub fn commands(body: &[Line], context: Context<'_>, page: &mut Page) {
 }
 
 fn add_command(name: &str, aliases: Vec<String>, summary: &str, page: &mut Page) {
-    if page.subcommands.iter().any(|c| c.name == name) {
-        return;
-    }
-    page.subcommands.push(Subcommand {
+    page.add_command(Subcommand {
         name: name.to_owned(),
         aliases,
         deprecated: describe::facts(summary).deprecated,
@@ -258,10 +271,11 @@ pub fn is_alias(name: &str) -> bool {
 /// Reads descriptions of positional arguments. The usage line decides which
 /// arguments exist and in which order; a list alone is used as it stands.
 pub fn arguments(body: &[Line], usage: &Usage, page: &mut Page) {
+    let named: BTreeMap<String, &Arg> = usage.args.iter().map(|a| (a.name.to_ascii_lowercase(), a)).collect();
     for row in rows::name_rows(body) {
         let name = row.spec.trim_matches(['<', '>', '[', ']', '.', '{', '}', ' ']);
         let facts = describe::facts(&row.full_description());
-        let known = usage.args.iter().find(|a| a.name.eq_ignore_ascii_case(name));
+        let known = named.get(&name.to_ascii_lowercase()).copied();
         if known.is_none() && (name.is_empty() || name.contains(char::is_whitespace)) {
             if !row.description.is_empty() {
                 page.uncertain.push(doubt(row.line, Doubt::UnreadableRow));
@@ -296,13 +310,17 @@ fn aliases(body: &[Line], context: Context<'_>, page: &mut Page) {
 
 fn apply_usage(usage: Usage, page: &mut Page) {
     for name in &usage.required_flags {
-        if let Some(flag) = page.flags.iter_mut().find(|f| f.has(name)) {
+        if let Some(flag) = page.flag_mut(name) {
             flag.required = true;
         }
     }
     let mut args = usage.args;
+    let mut listed_args = BTreeMap::new();
+    for arg in &page.args {
+        listed_args.entry(arg.name.to_ascii_lowercase()).or_insert(arg);
+    }
     for arg in &mut args {
-        if let Some(listed) = page.args.iter().find(|a| a.name.eq_ignore_ascii_case(&arg.name)) {
+        if let Some(listed) = listed_args.get(&arg.name.to_ascii_lowercase()) {
             arg.choices.clone_from(&listed.choices);
         }
     }
@@ -311,8 +329,8 @@ fn apply_usage(usage: Usage, page: &mut Page) {
     }
     // `tool {init,run} ...`: the choices are the subcommands.
     if !page.subcommands.is_empty() {
-        let is_command = |name: &String| page.subcommands.iter().any(|c| &c.name == name);
-        page.args.retain(|a| a.choices.is_empty() || !a.choices.iter().all(is_command));
+        let commands = &page.index.commands;
+        page.args.retain(|a| a.choices.is_empty() || !a.choices.iter().all(|c| commands.contains(c)));
         if usage.takes_command {
             page.args.retain(|a| !matches!(a.name.as_str(), "ARGS" | "args"));
         }
@@ -365,16 +383,19 @@ fn version(word: &str) -> Option<String> {
 /// Prose that names a flag which no list contains is a hint that the page has
 /// flags this parser did not see.
 pub fn doubt_unlisted_flags(prose: &[&Line], context: Context<'_>, page: &mut Page) {
+    let known: BTreeSet<&str> = page.flags.iter().flat_map(|f| f.names.iter().map(String::as_str)).collect();
+    let mut doubted: BTreeSet<u32> = page.uncertain.iter().map(|u| u.line).collect();
+    let mut found = Vec::new();
     // Shell examples call other programs with other flags.
     for line in prose.iter().filter(|l| !l.text.starts_with("$ ")) {
         let unlisted = mentioned_flags(&without_other_calls(&line.text, context.program))
             .into_iter()
-            .any(|name| name != "--help" && !page.flags.iter().any(|f| f.has(&name)));
-        let known = page.uncertain.iter().any(|u| u.line == line.number);
-        if unlisted && !known {
-            page.uncertain.push(doubt(line, Doubt::UnlistedFlag));
+            .any(|name| name != "--help" && !known.contains(name.as_str()));
+        if unlisted && doubted.insert(line.number) {
+            found.push(doubt(line, Doubt::UnlistedFlag));
         }
     }
+    page.uncertain.extend(found);
 }
 
 /// Drops quoted command lines of other commands, as in `run 'git fetch --tags'`.

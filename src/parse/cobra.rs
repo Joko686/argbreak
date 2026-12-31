@@ -86,7 +86,7 @@ fn specs(page: &mut Page, sections: &[Section<'_>]) {
             // kubectl: `--filename=[]:` can be given more than once.
             if row.spec.ends_with("=[]:") {
                 let name = row.spec.trim_end_matches("=[]:").rsplit([' ', ',']).next().unwrap_or_default();
-                if let Some(flag) = page.flags.iter_mut().find(|f| f.has(name)) {
+                if let Some(flag) = page.flag_mut(name) {
                     flag.repeatable = true;
                 }
             }

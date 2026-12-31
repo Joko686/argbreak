@@ -38,9 +38,12 @@ impl HelpParser for Click {
             context,
             |form| form.to_owned(),
             |page, _| {
+                // Lines of the boxes, to be checked for flags that are not listed.
+                let mut prose = Vec::new();
                 for panel in &panels {
-                    read_panel(panel, context, page);
+                    read_panel(panel, page, &mut prose);
                 }
+                generic::doubt_unlisted_flags(&prose, context, page);
                 // `[a|b]` lists the choices of a value that has to be given.
                 for flag in &mut page.flags {
                     if flag.takes == Takes::OptionalValue && !flag.choices.is_empty() {
@@ -151,7 +154,7 @@ fn entries(body: &[Line]) -> Vec<Entry<'_>> {
     found
 }
 
-fn read_panel(panel: &Panel, context: Context<'_>, page: &mut Page) {
+fn read_panel<'a>(panel: &'a Panel, page: &mut Page, prose: &mut Vec<&'a Line>) {
     let entries = entries(&panel.body);
     let title = panel.title.to_lowercase();
     let is_flags = entries.first().is_some_and(|e| e.cells.first().is_some_and(|c| c.1.starts_with('-')));
@@ -159,7 +162,7 @@ fn read_panel(panel: &Panel, context: Context<'_>, page: &mut Page) {
     let is_arguments = title.contains("argument") || entries.iter().any(typed);
     for entry in &entries {
         if is_flags {
-            option(entry, context, page);
+            option(entry, page, prose);
         } else if is_arguments {
             argument(entry, page);
         } else {
@@ -169,7 +172,7 @@ fn read_panel(panel: &Panel, context: Context<'_>, page: &mut Page) {
 }
 
 /// `--name  -n  <str>  Text`, wrapped text below the text column.
-fn option(entry: &Entry<'_>, context: Context<'_>, page: &mut Page) {
+fn option<'a>(entry: &Entry<'a>, page: &mut Page, prose: &mut Vec<&'a Line>) {
     let mut cells = entry.cells.iter().peekable();
     let mut names: Vec<&str> = Vec::new();
     while let Some(cell) = cells.next_if(|c| c.1.starts_with('-')) {
@@ -204,11 +207,11 @@ fn option(entry: &Entry<'_>, context: Context<'_>, page: &mut Page) {
             page.uncertain.push(doubt(line, Doubt::UnreadableFlag));
         }
     }
+    prose.push(entry.first);
+    prose.extend(more.iter().copied());
     let row = Row { line: entry.first, spec: "", description: &description, more };
     describe::apply(&mut flag, &row);
-    let mentioned = std::iter::once(entry.first).chain(row.more.iter().copied());
     add_flag(flag, entry.first, page);
-    generic::doubt_unlisted_flags(&mentioned.collect::<Vec<_>>(), context, page);
 }
 
 /// A bracket at the start that this cell does not close.
@@ -245,8 +248,8 @@ fn command(entry: &Entry<'_>, page: &mut Page) {
     }
     let first = entry.cells.iter().skip(1).map(|c| c.1);
     let summary = first.chain(entry.more.iter().map(|l| l.text.as_str())).collect::<Vec<_>>().join(" ");
-    if !page.subcommands.iter().any(|c| c.name == name) {
+    if !page.has_command(name) {
         let deprecated = describe::facts(&summary).deprecated;
-        page.subcommands.push(Subcommand { name: name.to_owned(), aliases: Vec::new(), summary, deprecated });
+        page.add_command(Subcommand { name: name.to_owned(), aliases: Vec::new(), summary, deprecated });
     }
 }

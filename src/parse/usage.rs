@@ -1,5 +1,7 @@
 //! Reads usage lines: positional arguments and flags that must be given.
 
+use std::collections::BTreeSet;
+
 use super::spec;
 use crate::model::Arg;
 
@@ -70,7 +72,8 @@ pub fn merge(forms: Vec<Usage>) -> Usage {
             arg.required &= other.required;
             arg.repeatable |= other.repeatable;
         }
-        all.required_flags.retain(|f| form.required_flags.contains(f));
+        let required: BTreeSet<&String> = form.required_flags.iter().collect();
+        all.required_flags.retain(|f| required.contains(f));
         all.takes_command |= form.takes_command;
     }
     all

@@ -207,7 +207,9 @@ fn by_content(rest: &[Line], title_indent: usize) -> SectionKind {
     let mut pairs = 0;
     let mut other = 0;
     let mut base = None;
-    for line in rest.iter().filter(|l| !l.is_blank()) {
+    // The first rows tell. Looking at all of them would make a page of many
+    // titles take quadratic time.
+    for line in rest.iter().filter(|l| !l.is_blank()).take(200) {
         if line.indent <= title_indent && !line.text.starts_with('-') {
             break;
         }

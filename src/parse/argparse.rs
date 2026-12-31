@@ -1,6 +1,8 @@
 //! Python's argparse. Subcommands hide in the list of positional arguments, and
 //! a lone `...` in the usage line stands for whatever follows.
 
+use std::collections::BTreeSet;
+
 use super::generic::read_with;
 use super::layout::{Section, SectionKind};
 use super::rows::{self, Row};
@@ -49,6 +51,7 @@ fn usage_block(lines: &[&Line]) -> String {
 
 fn positionals(page: &mut Page, sections: &[Section<'_>], usage: &str) {
     let mut listed: Vec<String> = Vec::new();
+    let mut grouped_names: BTreeSet<String> = BTreeSet::new();
     let arguments = sections.iter().filter(|s| s.kind == SectionKind::Arguments);
     for row in arguments.flat_map(|s| rows::name_rows(s.body)) {
         let name = row.spec.to_owned();
@@ -68,14 +71,16 @@ fn positionals(page: &mut Page, sections: &[Section<'_>], usage: &str) {
             listed.push(name);
             continue;
         }
-        let shown = name.trim_matches(['{', '}']);
-        page.args.retain(|a| a.name != shown);
+        grouped_names.insert(name.trim_matches(['{', '}']).to_owned());
     }
+    page.args.retain(|a| !grouped_names.contains(&a.name));
     // Arguments that the usage line only shows as `...`.
     if usage.split(' ').any(|word| word == "...") {
+        let words: BTreeSet<&str> = usage.split([' ', '[', ']']).collect();
+        let present: BTreeSet<String> = page.args.iter().map(|a| a.name.clone()).collect();
         for name in listed {
             let shown = name.trim_matches(['{', '}']);
-            let in_usage = page.args.iter().any(|a| a.name == shown) || usage.contains(&name);
+            let in_usage = present.contains(shown) || words.contains(name.as_str());
             if !in_usage && !name.contains(' ') {
                 page.args.push(Arg { name: shown.to_owned(), repeatable: true, ..Arg::default() });
             }
@@ -104,8 +109,7 @@ fn subcommands(page: &mut Page, group: &Row<'_>) {
 }
 
 fn add(page: &mut Page, name: &str, aliases: Vec<String>, summary: String) {
-    let known = page.subcommands.iter().any(|c| c.name == name);
-    if is_command_name(name) && !known {
-        page.subcommands.push(Subcommand { name: name.to_owned(), aliases, summary, deprecated: false });
+    if is_command_name(name) {
+        page.add_command(Subcommand { name: name.to_owned(), aliases, summary, deprecated: false });
     }
 }
