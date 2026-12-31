@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the package version
+        run: test "$GITHUB_REF_NAME" = "v$(cargo pkgid | sed 's/.*[#@]//')"
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - run: cargo +stable build --release --locked --target "$TARGET"
+      - name: Run it on itself
+        run: |
+          binary=target/$TARGET/release/argbreak
+          "$binary" --version
+          "$binary" .github/argbreak.json "$binary"
+      - name: Pack
+        run: |
+          mkdir dist
+          cp README.md LICENSE CHANGELOG.md dist/
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/argbreak.exe" dist/
+            (cd dist && 7z a "../argbreak-$TARGET.zip" ./*)
+          else
+            cp "target/$TARGET/release/argbreak" dist/
+            tar -czf "argbreak-$TARGET.tar.gz" -C dist .
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: argbreak-${{ matrix.target }}
+          path: argbreak-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: sha256sum argbreak-* | tee SHA256SUMS
+        working-directory: dist
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/argbreak-*
+      - name: Create the release from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v heading="## $version" 'index($0, heading) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md >notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" --title "argbreak $version" --notes-file notes.md --verify-tag dist/*
