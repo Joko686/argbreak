@@ -152,7 +152,8 @@ pub fn starts_like_flag(text: &str) -> bool {
         return false;
     };
     match dashes {
-        1 => first.is_alphanumeric() || "?#@<[".contains(first),
+        // ripgrep has `-.`
+        1 => first.is_alphanumeric() || "?#@<[".contains(first) || body == "." || body.starts_with(".,"),
         2 => first.is_alphanumeric() || first == '[' || first == '<',
         _ => false,
     }
@@ -219,7 +220,7 @@ mod tests {
 
     #[test]
     fn what_starts_like_a_flag() {
-        for yes in ["-a", "--all", "-?", "--[no-]x", "-<n>", "-1"] {
+        for yes in ["-a", "--all", "-?", "-.", "-., --hidden", "--[no-]x", "-<n>", "-1"] {
             assert!(starts_like_flag(yes), "{yes}");
         }
         for no in ["- item", "---", "--", "-", "----x", "a-b", ""] {

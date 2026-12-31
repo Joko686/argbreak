@@ -185,6 +185,15 @@ impl Cursor {
             stem.push(c);
             self.at += 1;
         }
+        // ripgrep's `-.`
+        let dot = dashes == "-"
+            && stem.is_empty()
+            && self.peek() == Some('.')
+            && self.peek_at(1).is_none_or(|c| c == ',' || c == ' ');
+        if dot {
+            self.at += 1;
+            return vec!["-.".to_owned()];
+        }
         let stem = stem.trim_end_matches([':', '.', '-']);
         if stem.is_empty() {
             self.at = start;
@@ -421,6 +430,7 @@ mod tests {
             ("-C<n>", vec!["-C"], Value, Some("n")),
             ("-h | --help", vec!["-h", "--help"], Nothing, None),
             ("-?, -h", vec!["-?", "-h"], Nothing, None),
+            ("-., --hidden", vec!["-.", "--hidden"], Nothing, None),
             ("--size W H", vec!["--size"], Value, Some("W")),
         ] {
             let expected: Vec<String> = names.into_iter().map(str::to_owned).collect();
