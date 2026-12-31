@@ -283,7 +283,8 @@ fn preamble(sections: &[Section<'_>], context: Context<'_>, page: &mut Page) {
     let Some(line) = lines.next() else { return };
     let mut words = line.text.split_whitespace();
     let named = words.next().is_some_and(|w| program_matches(w, context.program));
-    if let Some(version) = words.next().filter(|_| named).and_then(version) {
+    let stated = words.next().filter(|_| named).and_then(version);
+    if let Some(version) = stated.or_else(|| banner(&line.text)) {
         page.version = Some(version);
         if let Some(next) = lines.next().filter(|l| !rows::starts_like_flag(&l.text)) {
             page.summary.clone_from(&next.text);
@@ -292,6 +293,20 @@ fn preamble(sections: &[Section<'_>], context: Context<'_>, page: &mut Page) {
         page.summary.clone_from(&line.text);
     }
     page.deprecated = describe::facts(&page.summary).deprecated;
+}
+
+/// A first line that is only `name 1.2.3`. It counts even if the program file has
+/// another name, as with a copy saved as `gizmo-old`.
+fn banner(line: &str) -> Option<String> {
+    let mut words = line.split_whitespace();
+    let (name, number) = (words.next()?, words.next()?);
+    // ripgrep: `ripgrep 14.1.1 (rev 4649aa9700)`
+    let rest = words.collect::<Vec<_>>().join(" ");
+    let noted = rest.starts_with('(') && rest.ends_with(')');
+    let alone = (rest.is_empty() || noted) && is_command_name(name);
+    let dotted = number.trim_start_matches('v').split('.').take(2);
+    let numbers = dotted.filter(|p| p.starts_with(|c: char| c.is_ascii_digit())).count() == 2;
+    version(number).filter(|_| alone && numbers)
 }
 
 /// `1.2.3` or `v1.2.3-rc1`, without the `v`.
@@ -407,6 +422,22 @@ mod tests {
         );
         assert_eq!(page.lines.uncertain, 4);
         assert!(page.flags.iter().any(|f| f.has("--force")));
+    }
+
+    #[test]
+    fn a_version_line_under_another_file_name() {
+        let raw = "gizmo 1.9.0\nManage gizmos\n\nUsage: gizmo [-f]\n\n  -f  Force\n";
+        let read = page(raw, "gizmo-old", &[]);
+        assert_eq!(read.version.as_deref(), Some("1.9.0"));
+        assert_eq!(read.summary, "Manage gizmos");
+        let raw = "Python 3\nUsage: t [-f]\n\n  -f  Force\n";
+        assert_eq!(page(raw, "t", &[]).version, None);
+    }
+
+    #[test]
+    fn a_version_line_with_a_build_note() {
+        let raw = "ripgrep 14.1.1 (rev 4649aa9700)\n\nUSAGE:\n  rg [OPTIONS]\n\nOPTIONS:\n  -a  All\n";
+        assert_eq!(page(raw, "rg", &[]).version.as_deref(), Some("14.1.1"));
     }
 
     #[test]
