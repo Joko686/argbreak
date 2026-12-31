@@ -30,9 +30,10 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
     /// Version that scripts use today
-    #[arg(required = true, requires = "new")]
+    #[arg(required = true)]
     old: Option<String>,
     /// Version to move to
+    #[arg(required = true)]
     new: Option<String>,
     #[command(flatten)]
     versions: VersionArgs,
