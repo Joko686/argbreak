@@ -1,0 +1,101 @@
+//! Wording that the terminal and the Markdown output share.
+
+use crate::model::Doubt;
+use crate::report::{Bump, DoubtKind, Finding, Kind, Report, Severity, Side};
+
+pub fn plural(count: usize, one: &str) -> String {
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {one}{s}")
+}
+
+/// Name of the program as scripts know it.
+pub fn program(report: &Report) -> &str {
+    [&report.old.name, &report.new.name].into_iter().find(|n| !n.is_empty()).map_or("program", String::as_str)
+}
+
+/// `old → new`, or nothing when neither version is known.
+pub fn versions(report: &Report) -> Option<String> {
+    match (&report.old.version, &report.new.version) {
+        (None, None) => None,
+        (old, new) => Some(format!(
+            "{} → {}",
+            old.as_deref().unwrap_or("old version"),
+            new.as_deref().unwrap_or("new version")
+        )),
+    }
+}
+
+/// The command as a script would type it.
+pub fn command(report: &Report, path: &str) -> String {
+    let program = program(report);
+    if path.is_empty() { program.to_owned() } else { format!("{program} {path}") }
+}
+
+/// The replacement to suggest, unless the message of a rename already names it.
+pub fn replacement(finding: &Finding) -> Option<&str> {
+    let replacement = finding.replacement.as_deref().filter(|r| !r.is_empty())?;
+    let renamed = matches!(finding.kind, Kind::CommandRenamed | Kind::FlagRenamed);
+    let said = finding.message.split_whitespace().any(|word| word.trim_matches(PUNCTUATION) == replacement);
+    (!(renamed && said)).then_some(replacement)
+}
+
+/// What can cling to a word in a sentence.
+pub const PUNCTUATION: [char; 8] = [',', '.', ';', ':', '(', ')', '\'', '"'];
+
+pub fn severity(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Breaking => "breaking",
+        Severity::Risky => "risky",
+        Severity::Compatible => "compatible",
+    }
+}
+
+pub fn bump(bump: Bump) -> &'static str {
+    match bump {
+        Bump::Patch => "patch",
+        Bump::Minor => "minor",
+        Bump::Major => "major",
+    }
+}
+
+/// Set when the version numbers promise less change than there is.
+pub fn understated(report: &Report) -> Option<String> {
+    let needed = report.semver.suggested;
+    let actual = report.semver.actual.filter(|&actual| actual < needed)?;
+    Some(format!(
+        "The release claims less than the changes require: it is a {} bump, they need a {} bump.",
+        bump(actual),
+        bump(needed)
+    ))
+}
+
+/// How much of one side could not be read.
+pub fn unread(side: &Side) -> String {
+    let lines = side.doubts.iter().filter(|d| matches!(d.what, DoubtKind::Line(_))).count();
+    let commands = side.doubts.len().saturating_sub(lines);
+    let parts: Vec<String> = [(lines, "help line"), (commands, "command")]
+        .into_iter()
+        .filter(|&(count, _)| count > 0)
+        .map(|(count, what)| plural(count, what))
+        .collect();
+    if parts.is_empty() { "nothing".to_owned() } else { parts.join(", ") }
+}
+
+pub fn doubt(doubt: Doubt) -> &'static str {
+    match doubt {
+        Doubt::UnreadableFlag => "starts like a flag, but its spelling could not be read",
+        Doubt::UnreadableRow => "sits in a list of commands or arguments, but is not a readable entry",
+        Doubt::UnlistedFlag => "the text mentions a flag that no list contains",
+        Doubt::ConflictingFlag => "two entries claim the same flag with different meanings",
+        Doubt::Truncated => "the help output was cut off at the size limit",
+    }
+}
+
+/// The line for a comparison without findings.
+pub fn no_changes(report: &Report) -> String {
+    format!(
+        "No interface changes found in {} and {}.",
+        plural(report.old.commands as usize, "command"),
+        plural(report.old.flags as usize, "flag")
+    )
+}

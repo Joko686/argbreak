@@ -1,6 +1,8 @@
 //! Turns reports into text for terminals, Markdown and JSON.
 
+mod clean;
 pub mod markdown;
+mod phrase;
 pub mod text;
 
 use serde::Serialize;
