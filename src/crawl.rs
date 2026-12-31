@@ -193,11 +193,15 @@ struct Crawler<'a> {
 impl Crawler<'_> {
     fn root(&self) -> Result<(HelpText, Page), Error> {
         let args = self.args(&[]);
-        let shown = shown(&self.target.name, &args);
-        let output = run::capture(&self.target.program, &args, &self.dir, self.options.limits);
+        let program = self.target.program.file_stem().unwrap_or_default().to_string_lossy();
+        let shown = shown(&program, &args);
+        // The first start of a freshly downloaded program can take much longer,
+        // because a virus scanner looks at it.
+        let limits = Limits { timeout: self.options.limits.timeout * 3, ..self.options.limits };
+        let output = run::capture(&self.target.program, &args, &self.dir, limits);
         let output = output.map_err(|failure| match failure {
             Failure::Start(e) => Error::Start(shown.clone(), e),
-            Failure::Timeout => Error::Timeout(shown.clone(), self.options.limits.timeout),
+            Failure::Timeout => Error::Timeout(shown.clone(), limits.timeout),
         })?;
         self.read(&output, &[]).ok_or(Error::NotHelp(shown))
     }
@@ -216,11 +220,24 @@ impl Crawler<'_> {
     fn read(&self, output: &run::Output, path: &[String]) -> Option<(HelpText, Page)> {
         let context = Context { program: &self.target.name, path };
         [&output.stdout, &output.stderr].into_iter().find_map(|raw| {
-            let mut help = HelpText::new(raw);
+            let mut help = HelpText::new(&self.without_scratch(raw));
             help.truncated = output.truncated;
             let page = parse::parse(&help, context);
             parse::looks_like_help(&help, &page).then_some((help, page))
         })
+    }
+
+    /// Some programs show the current directory as a default. Ours has a new
+    /// name each time, which would look like a change.
+    fn without_scratch(&self, text: &str) -> String {
+        if self.options.workdir.is_some() {
+            return text.to_owned();
+        }
+        // macOS reports the directory behind a link. That path contains the
+        // other one, so it goes first.
+        let real = self.dir.canonicalize().unwrap_or_else(|_| self.dir.clone());
+        let text = text.replace(real.to_string_lossy().as_ref(), ".");
+        text.replace(self.dir.to_string_lossy().as_ref(), ".")
     }
 
     fn args(&self, path: &[String]) -> Vec<String> {
