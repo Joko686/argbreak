@@ -1,0 +1,23 @@
+Display one or many resources.
+
+Examples:
+  # List all pods
+  gizmo get pods --output=wide
+
+Options:
+    -A, --all-namespaces=false:
+	If present, list the requested object(s) across all namespaces.
+
+    --chunk-size=500:
+	Return large lists in chunks rather than all at once.
+
+    -o, --output='':
+	Output format. One of: (json, yaml, name).
+
+    -l, --selector='':
+	Selector (label query) to filter on.
+
+Usage:
+  gizmo get TYPE [flags] [options]
+
+Use "gizmo options" for a list of global command-line options (applies to all commands).

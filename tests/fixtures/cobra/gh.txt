@@ -1,0 +1,27 @@
+Work with gizmo issues.
+
+USAGE
+  gizmo issue <command> [flags]
+
+ALIASES
+  gizmo issues
+
+GENERAL COMMANDS
+  create:        Create a new issue
+  list:          List issues in a repository
+
+TARGETED COMMANDS
+  close:         Close an issue
+
+FLAGS
+  -R, --repo [HOST/]OWNER/REPO   Select another repository using the [HOST/]OWNER/REPO format
+
+INHERITED FLAGS
+  --help   Show help for command
+
+EXAMPLES
+  $ gizmo issue list
+  $ gizmo issue create --label bug
+
+LEARN MORE
+  Use `gizmo <command> <subcommand> --help` for more information about a command.

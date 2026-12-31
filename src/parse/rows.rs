@@ -77,6 +77,8 @@ fn split_at_usual(line: &Line, usual: Option<usize>) -> (&str, &str) {
         && let Some(at) = usual.and_then(|column| column.checked_sub(line.indent + 1))
         && let Some((blank, ' ')) = line.text.char_indices().nth(at)
         && let Some((left, right)) = line.text.split_at_checked(blank)
+        // node: `--experimental-x, --no-x` is as long as the column is wide.
+        && !(left.ends_with(',') && right.trim_start().starts_with('-'))
     {
         return (left.trim_end(), right.trim_start());
     }
@@ -150,7 +152,8 @@ pub fn starts_like_flag(text: &str) -> bool {
         return false;
     };
     match dashes {
-        1 => first.is_alphanumeric() || "?#@<[".contains(first),
+        // ripgrep has `-.`
+        1 => first.is_alphanumeric() || "?#@<[".contains(first) || body == "." || body.starts_with(".,"),
         2 => first.is_alphanumeric() || first == '[' || first == '<',
         _ => false,
     }
@@ -204,6 +207,12 @@ mod tests {
     }
 
     #[test]
+    fn a_second_spelling_at_the_usual_column_is_no_description() {
+        let raw = "  --a         One\n  --b         Two\n  --cccccccc, --no-c\n              Three\n";
+        assert_eq!(read(raw)[2], ("--cccccccc, --no-c".into(), "Three".into()));
+    }
+
+    #[test]
     fn gap_after_a_comma_is_not_a_column() {
         assert_eq!(split_columns("-v,  --verbose  More"), ("-v,  --verbose", "More"));
         assert_eq!(split_columns("plain"), ("plain", ""));
@@ -211,7 +220,7 @@ mod tests {
 
     #[test]
     fn what_starts_like_a_flag() {
-        for yes in ["-a", "--all", "-?", "--[no-]x", "-<n>", "-1"] {
+        for yes in ["-a", "--all", "-?", "-.", "-., --hidden", "--[no-]x", "-<n>", "-1"] {
             assert!(starts_like_flag(yes), "{yes}");
         }
         for no in ["- item", "---", "--", "-", "----x", "a-b", ""] {

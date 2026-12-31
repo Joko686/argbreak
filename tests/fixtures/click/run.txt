@@ -1,0 +1,15 @@
+Usage: gizmo run [OPTIONS] SCRIPT [ARGS]...
+
+  Run a project.
+
+Options:
+  --name TEXT                     Which project.  [required]
+  --jobs INTEGER                  Parallel jobs.  [default: 4; required]
+  --level INTEGER RANGE           How hard to try.  [default: 1; 0<=x<=9]
+  --tag TEXT                      Add a tag.
+  --header TEXT...                Send a header.
+  --a-very-long-option-name-that-needs-room VALUE
+                                  A flag too long for the column.
+  --mode [fast|safe|paranoid]     Which checks to run.  [default: safe]
+  --old                           (DEPRECATED) Use --mode.
+  -h, --help                      Show this message and exit.

@@ -1,0 +1,52 @@
+Run a project
+
+Usage: gizmo.exe run [OPTIONS] --name <NAME> <SCRIPT> [-- [ARGS]...]
+
+Arguments:
+  <SCRIPT>
+          Script to run
+
+  [ARGS]...
+          Passed to the script
+
+Options:
+      --name <NAME>
+          Which project
+
+  -v, --verbose...
+          Say more
+
+  -j, --jobs <N>
+          Parallel jobs
+          
+          [default: 4]
+          [aliases: -p, --parallel]
+
+      --mode <MODE>
+          Which checks to run.
+          
+          More checks take more time.
+          
+          [default: safe]
+          [possible values: fast, safe, paranoid]
+
+      --color[=<WHEN>]
+          Use colours
+
+      --tag <TAG>
+          Add a tag
+
+      --header <KEY> <VALUE>
+          Send a header
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Network Settings:
+      --retries <N>
+          Retry this often
+          
+          [env: GIZMO_RETRIES=]
+
+      --offline
+          Do not connect

@@ -1,0 +1,15 @@
+                                                                                
+ Usage: gizmo init [OPTIONS] {name}                                             
+                                                                                
+ Create a project.                                                              
+                                                                                
+┌─ Arguments ──────────────────────────────────────────────────────────────────┐
+│ *    name      <str>  Project name. [required]                               │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌─ Options ────────────────────────────────────────────────────────────────────┐
+│ --template                  <bin|lib>  What to create. [default: bin]        │
+│ --shout       --no-shout    <bool>     Print in capitals.                    │
+│                                        [default: no-shout]                   │
+│ --help                      <bool>     Show this message and exit.           │
+└──────────────────────────────────────────────────────────────────────────────┘
+

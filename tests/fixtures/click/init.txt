@@ -1,0 +1,9 @@
+Usage: gizmo init [OPTIONS] NAME
+
+  Create a project.
+
+Options:
+  --template [bin|lib]  What to create.  [default: bin]
+  --shout / --no-shout  Print in capitals.
+  -f, --force           Overwrite files.
+  -h, --help            Show this message and exit.

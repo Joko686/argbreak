@@ -7,13 +7,22 @@
 //! The rule for every parser: a line that is not understood becomes an
 //! [`Uncertain`] entry. It is never dropped and never guessed at.
 
+pub mod argparse;
+mod bracket;
+pub mod clap;
+pub mod click;
+pub mod cobra;
+pub mod commander;
 pub mod describe;
 pub mod generic;
+pub mod goflag;
 pub mod layout;
 pub mod rows;
 pub mod spec;
 pub mod text;
 pub mod usage;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{Arg, Dialect, Flag, Lines, Uncertain};
 use text::HelpText;
@@ -40,6 +49,16 @@ pub struct Page {
     pub subcommands: Vec<Subcommand>,
     pub uncertain: Vec<Uncertain>,
     pub lines: Lines,
+    index: Index,
+}
+
+/// Finds flags and commands by name without searching the lists, so that a huge
+/// page takes no longer per entry than a small one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Index {
+    /// Spelling to position in `flags`.
+    flags: BTreeMap<String, usize>,
+    commands: BTreeSet<String>,
 }
 
 /// A command as its parent lists it.
@@ -62,7 +81,15 @@ pub trait HelpParser: Sync {
 
 /// Every known parser. On a tie the earlier one wins.
 pub fn parsers() -> &'static [&'static dyn HelpParser] {
-    &[&generic::Generic]
+    &[
+        &clap::Clap,
+        &cobra::Cobra,
+        &argparse::Argparse,
+        &click::Click,
+        &commander::Commander,
+        &goflag::GoFlag,
+        &generic::Generic,
+    ]
 }
 
 /// Reads a page with the parser that is surest about it.
@@ -85,7 +112,9 @@ pub fn parse(help: &HelpText, context: Context<'_>) -> Page {
 pub fn looks_like_help(help: &HelpText, page: &Page) -> bool {
     let has_usage = help.filled().any(|l| layout::strip_usage(&l.text).is_some());
     let listed = page.flags.len() + page.subcommands.len();
-    (has_usage && help.filled().count() > 1) || listed > 1
+    // Go's flag package prints no usage line, and a program may have one flag.
+    let go = page.dialect == Dialect::GoFlag && listed > 0;
+    (has_usage && help.filled().count() > 1) || listed > 1 || go
 }
 
 /// Whether `name` can be passed to a program as a subcommand. Never true for
@@ -98,6 +127,23 @@ pub fn is_command_name(name: &str) -> bool {
 }
 
 impl Page {
+    /// The listed flag with this spelling.
+    fn flag_mut(&mut self, name: &str) -> Option<&mut Flag> {
+        let at = *self.index.flags.get(name)?;
+        self.flags.get_mut(at)
+    }
+
+    fn has_command(&self, name: &str) -> bool {
+        self.index.commands.contains(name)
+    }
+
+    /// Lists a command unless its name is listed already.
+    fn add_command(&mut self, command: Subcommand) {
+        if self.index.commands.insert(command.name.clone()) {
+            self.subcommands.push(command);
+        }
+    }
+
     fn finish(&mut self, help: &HelpText) {
         self.uncertain.sort_by_key(|u| u.line);
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);

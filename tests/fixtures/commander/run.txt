@@ -1,0 +1,23 @@
+Usage: gizmo run [options] <script> [args...]
+
+run a project
+
+Arguments:
+  script           script to run
+  args             passed to the script
+
+Options:
+  --name <name>    which project
+  -j, --jobs <n>   parallel jobs (default: 4, env: GIZMO_JOBS)
+  --debug [area]   print details
+  --tag <tags...>  add tags
+  --mode <mode>    which checks to run, with a description long enough that
+                   commander wraps it onto the next line (choices: "fast",
+                   "safe", "paranoid", default: "safe")
+  --old            deprecated: use --mode
+  -h, --help       display help for command
+
+Global Options:
+  -V, --version    output the version number
+  -v, --verbose    say more
+  --config <file>  settings file (default: "gizmo.toml")

@@ -1,0 +1,18 @@
+Usage: gizmo init|new [options] <name> [dir]
+
+create a project
+
+Arguments:
+  name                   project name
+  dir                    where to put it (default: ".")
+
+Options:
+  -t, --template <kind>  what to create (choices: "bin", "lib", default: "bin")
+  --no-color             plain output
+  -f, --force            overwrite files
+  -h, --help             display help for command
+
+Global Options:
+  -V, --version          output the version number
+  -v, --verbose          say more
+  --config <file>        settings file (default: "gizmo.toml")

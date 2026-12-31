@@ -1,5 +1,7 @@
 //! Reads usage lines: positional arguments and flags that must be given.
 
+use std::collections::BTreeSet;
+
 use super::spec;
 use crate::model::Arg;
 
@@ -20,6 +22,23 @@ pub fn parse(form: &str, path: &[String]) -> Usage {
     let mut at = skip_program(&tokens, path);
     while let Some(token) = tokens.get(at) {
         at += 1;
+        // `--` only separates the arguments that follow it.
+        if token == "--" {
+            continue;
+        }
+        // clap: `[-- <ARGS>...]`
+        if let Some(inner) = token.strip_prefix("[-- ").and_then(|t| t.strip_suffix(']')) {
+            // gh: `[-- [<scp flags>...]]` passes flags on, which are no argument.
+            if ["flag", "option"].iter().any(|word| inner.contains(word)) {
+                continue;
+            }
+            let before = usage.args.len();
+            read_arg(&format!("[{}]", inner.trim_matches(['[', ']', '<', '>', '.'])), &mut usage);
+            if let Some(arg) = usage.args.get_mut(before) {
+                arg.repeatable = inner.contains("...");
+            }
+            continue;
+        }
         if let Some(names) = flag_group(token) {
             // The value of a flag is not an argument of its own.
             if token.starts_with('-') {
@@ -53,7 +72,8 @@ pub fn merge(forms: Vec<Usage>) -> Usage {
             arg.required &= other.required;
             arg.repeatable |= other.repeatable;
         }
-        all.required_flags.retain(|f| form.required_flags.contains(f));
+        let required: BTreeSet<&String> = form.required_flags.iter().collect();
+        all.required_flags.retain(|f| required.contains(f));
         all.takes_command |= form.takes_command;
     }
     all
@@ -95,16 +115,25 @@ fn tokens(form: &str) -> Vec<String> {
 fn skip_program(tokens: &[String], path: &[String]) -> usize {
     let is = |at: usize, word: &str| tokens.get(at).is_some_and(|t| t == word);
     let mut at = 1;
-    // `python -m tool`
-    if is(at, "-m") {
+    // `python -m tool`, where Python may be written as a full path with spaces.
+    let python = |t: &String| t.rsplit(['/', '\\']).next().is_some_and(|f| f.starts_with("python"));
+    let module = tokens
+        .windows(2)
+        .take(6)
+        .position(|w| w.first().is_some_and(python) && w.get(1).is_some_and(|t| t == "-m"));
+    if let Some(module) = module {
+        at = module + 3;
+    } else if is(at, "-m") {
         at += 2;
     }
     for name in path {
+        // commander writes `tool init|new`.
+        let named = |at: usize| tokens.get(at).is_some_and(|t| t.split('|').any(|word| word == name));
         // click writes `tool [OPTIONS] sub [ARGS]` for nested groups.
         while tokens.get(at).is_some_and(|t| t.starts_with('[')) && !is(at, name) {
             at += 1;
         }
-        if is(at, name) {
+        if named(at) {
             at += 1;
         }
     }
@@ -175,6 +204,21 @@ mod tests {
         assert_eq!(args("tool.py [-h] [--x X] file [file ...]", &[]), ["<file>..."]);
         assert_eq!(args("tool [FILE] ...", &[]), ["[FILE]..."]);
         assert_eq!(args("python -m tool <a>", &[]), ["<a>"]);
+        assert_eq!(args(r"C:\Program Files\Py\python.exe -m pip cache <a>", &["cache"]), ["<a>"]);
+    }
+
+    #[test]
+    fn arguments_after_two_dashes() {
+        assert_eq!(args("tool run <SCRIPT> [-- [ARGS]...]", &["run"]), ["<SCRIPT>", "[ARGS]..."]);
+        assert_eq!(args("tool [-- <ARGS>...]", &[]), ["[ARGS]..."]);
+        assert_eq!(args("tool -- <ARGS>...", &[]), ["<ARGS>..."]);
+        assert_eq!(args("tool <dir> [-- <flags>...]", &[]), ["<dir>"]);
+        assert_eq!(args("tool [-- [<scp flags>...]] <dest>", &[]), ["<dest>"]);
+    }
+
+    #[test]
+    fn a_command_written_with_its_alias() {
+        assert_eq!(args("tool init|new [options] <name>", &["init"]), ["<name>"]);
     }
 
     #[test]

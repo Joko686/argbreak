@@ -123,7 +123,8 @@ fn title<'a>(line: &'a Line, rest: &[Line]) -> Option<(SectionKind, &'a str, boo
         return None;
     }
     let next = rest.iter().find(|l| !l.is_blank())?;
-    let leads = next.indent > line.indent || next.text.starts_with('-');
+    // npm starts the list below `Options:` with `[-x|--yes]` at the margin.
+    let leads = next.indent > line.indent || next.text.starts_with('-') || next.text.starts_with("[-");
     if !leads {
         return None;
     }
@@ -137,7 +138,8 @@ fn title<'a>(line: &'a Line, rest: &[Line]) -> Option<(SectionKind, &'a str, boo
         });
     }
     let letters = || text.chars().filter(|c| c.is_alphabetic());
-    if letters().count() >= 3 && letters().all(char::is_uppercase) {
+    // Only at the margin: argparse indents a `COMMAND` metavar above its list.
+    if line.indent == 0 && letters().count() >= 3 && letters().all(char::is_uppercase) {
         let kind = classify(text).unwrap_or_else(|| by_content(rest, line.indent));
         return Some((kind, text, false));
     }
@@ -205,7 +207,9 @@ fn by_content(rest: &[Line], title_indent: usize) -> SectionKind {
     let mut pairs = 0;
     let mut other = 0;
     let mut base = None;
-    for line in rest.iter().filter(|l| !l.is_blank()) {
+    // The first rows tell. Looking at all of them would make a page of many
+    // titles take quadratic time.
+    for line in rest.iter().filter(|l| !l.is_blank()).take(200) {
         if line.indent <= title_indent && !line.text.starts_with('-') {
             break;
         }
@@ -255,6 +259,16 @@ mod tests {
                 (SectionKind::GlobalOptions, "Global Flags".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_title_above_a_bracket_list() {
+        assert_eq!(kinds("Options:\n[-a|--all] [--json]\n").first().map(|k| k.0), Some(SectionKind::Options));
+    }
+
+    #[test]
+    fn an_indented_capital_word_is_no_title() {
+        assert_eq!(kinds("positional arguments:\n  COMMAND\n    init  x\n").len(), 1);
     }
 
     #[test]
