@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::crawl::{self, Ask};
 use crate::model::Interface;
@@ -28,8 +29,17 @@ Exit status: 0 nothing found, 1 findings at or above --fail-on, 2 error")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Version that scripts use today
+    #[arg(required = true, requires = "new")]
+    old: Option<String>,
+    /// Version to move to
+    new: Option<String>,
     #[command(flatten)]
-    diff: Option<DiffArgs>,
+    versions: VersionArgs,
+    #[command(flatten)]
+    output: OutputArgs,
+    #[command(flatten)]
+    crawl: CrawlArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -53,9 +63,23 @@ struct DiffArgs {
     /// Version to move to
     new: String,
     #[command(flatten)]
+    versions: VersionArgs,
+    #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
     crawl: CrawlArgs,
+}
+
+/// Help pages rarely name the version, and argbreak does not run
+/// `--version`, because not every program knows it.
+#[derive(Debug, Args)]
+struct VersionArgs {
+    /// Version number of OLD, to check the size of the release
+    #[arg(long, value_name = "VERSION")]
+    old_version: Option<String>,
+    /// Version number of NEW
+    #[arg(long, value_name = "VERSION")]
+    new_version: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -71,6 +95,8 @@ struct ScanArgs {
     #[arg(long)]
     name: Option<String>,
     #[command(flatten)]
+    versions: VersionArgs,
+    #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
     crawl: CrawlArgs,
@@ -83,6 +109,9 @@ struct SnapshotArgs {
     /// File to write, standard output if left out
     #[arg(short, long, value_name = "FILE")]
     output: Option<PathBuf>,
+    /// Version number to record, if the help text does not state it
+    #[arg(long, value_name = "VERSION")]
+    release: Option<String>,
     #[command(flatten)]
     crawl: CrawlArgs,
 }
@@ -96,6 +125,9 @@ struct CheckArgs {
     /// Write the current interface to the snapshot file
     #[arg(long)]
     update: bool,
+    /// Version number of PROGRAM, if the help text does not state it
+    #[arg(long, value_name = "VERSION")]
+    release: Option<String>,
     #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
@@ -138,7 +170,7 @@ struct CrawlArgs {
     /// Ask with `tool help sub` instead of `tool sub --help`
     #[arg(long, conflicts_with = "help_flag")]
     help_command: bool,
-    /// Seconds to wait for each help page
+    /// Seconds to wait for each help page, three times as long for the first
     #[arg(long, default_value_t = 10, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=600))]
     timeout: u64,
     /// Levels of subcommands to follow
@@ -186,10 +218,12 @@ enum When {
 
 pub fn main() -> ExitCode {
     let cli = Cli::parse();
-    let command = match (cli.command, cli.diff) {
-        (Some(command), _) => command,
-        (None, Some(diff)) => Command::Diff(diff),
-        (None, None) => return ExitCode::from(2),
+    let command = match (cli.command, cli.old, cli.new) {
+        (Some(command), ..) => command,
+        (None, Some(old), Some(new)) => {
+            Command::Diff(DiffArgs { old, new, versions: cli.versions, output: cli.output, crawl: cli.crawl })
+        }
+        _ => Cli::command().error(ErrorKind::MissingRequiredArgument, "OLD and NEW are both needed").exit(),
     };
     match run(command) {
         Ok(code) => code,
@@ -204,18 +238,19 @@ pub fn main() -> ExitCode {
 fn run(command: Command) -> Result<ExitCode, String> {
     match command {
         Command::Diff(args) => {
-            let (old, new) = both(&args.old, &args.new, &args.crawl)?;
+            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
             let report = diff::compare(&old, &new);
             finish(&report, None, &args.output)
         }
         Command::Scan(args) => {
-            let (old, new) = both(&args.old, &args.new, &args.crawl)?;
+            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
             let report = diff::compare(&old, &new);
             let found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
             finish(&report, Some(&found), &args.output)
         }
         Command::Snapshot(args) => {
-            let interface = read(&args.program, &args.crawl)?;
+            let mut interface = read(&args.program, &args.crawl)?;
+            state_version(&mut interface, args.release.as_deref());
             match &args.output {
                 Some(path) => snapshot::save(path, &interface)?,
                 None => print(&snapshot::to_json(&interface)?)?,
@@ -224,7 +259,8 @@ fn run(command: Command) -> Result<ExitCode, String> {
         }
         Command::Check(args) => {
             let old = snapshot::load(&args.snapshot)?;
-            let new = read(&args.program, &args.crawl)?;
+            let mut new = read(&args.program, &args.crawl)?;
+            state_version(&mut new, args.release.as_deref());
             let report = diff::compare(&old, &new);
             if args.update {
                 snapshot::save(&args.snapshot, &new)?;
@@ -253,13 +289,27 @@ fn run(command: Command) -> Result<ExitCode, String> {
 }
 
 /// Reads both versions at the same time.
-fn both(old: &str, new: &str, args: &CrawlArgs) -> Result<(Interface, Interface), String> {
-    std::thread::scope(|scope| {
+fn both(
+    old: &str,
+    new: &str,
+    versions: &VersionArgs,
+    args: &CrawlArgs,
+) -> Result<(Interface, Interface), String> {
+    let (mut old, mut new) = std::thread::scope(|scope| {
         let old = scope.spawn(|| read(old, args));
         let new = read(new, args);
         let old = old.join().map_err(|_| "reading the old version failed".to_owned())?;
-        Ok((old?, new?))
-    })
+        Ok::<_, String>((old?, new?))
+    })?;
+    state_version(&mut old, versions.old_version.as_deref());
+    state_version(&mut new, versions.new_version.as_deref());
+    Ok((old, new))
+}
+
+fn state_version(tool: &mut Interface, version: Option<&str>) {
+    if let Some(version) = version {
+        tool.version = Some(version.trim().to_owned());
+    }
 }
 
 /// Loads a snapshot file, or runs a program.
@@ -355,7 +405,6 @@ fn print(text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
 
     #[test]
     fn the_command_line_is_consistent() {
