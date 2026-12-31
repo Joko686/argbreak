@@ -128,11 +128,13 @@ fn removed(old: &Interface, new: &Interface, path: &str, above: Option<&str>, fo
     }
     let children = old.commands.keys().filter(|k| is_below(k, path)).count();
     let message = match children {
+        0 if leaf(path) == "help" => format!("command {path} is no longer listed"),
         0 => format!("command {path} was removed"),
         1 => format!("command {path} was removed together with its subcommand"),
         n => format!("command {path} was removed together with its {n} subcommands"),
     };
-    let doubt = page.is_some_and(|p| may_contain(p, leaf(path)));
+    // Frameworks add `help` by themselves and often stop listing it.
+    let doubt = leaf(path) == "help" || page.is_some_and(|p| may_contain(p, leaf(path)));
     found.push(finding(Severity::Breaking, Kind::CommandRemoved, path, leaf(path), message).doubt_if(doubt));
 }
 

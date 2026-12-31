@@ -367,6 +367,13 @@ fn flags_may_move_between_a_command_and_its_parent() {
 }
 
 #[test]
+fn an_unlisted_help_command_is_no_break() {
+    let found = compare(&tool(&[("", "", ""), ("help", "", "")]), &tool(&[("", "", "")])).findings;
+    assert_eq!((found[0].severity, found[0].uncertain), (Risky, true));
+    assert_eq!(found[0].message, "command help is no longer listed");
+}
+
+#[test]
 fn unread_text_softens_a_claim() {
     let found = rows("  --force  Do it", "  --<x> --force  odd line");
     let gone = found.iter().find(|f| f.kind == Kind::FlagRemoved).unwrap();
