@@ -249,7 +249,7 @@ fn spellings(
             }
             _ => {
                 let to = now.label();
-                let message = format!("{name} no longer works, {to} does the same");
+                let message = format!("{name} was removed, {to} does the same");
                 let mut lost = finding(Breaking, Kind::FlagAliasRemoved, path, name.as_str(), message);
                 lost.replacement = Some(to.to_owned());
                 lost
