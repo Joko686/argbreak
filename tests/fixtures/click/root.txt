@@ -1,0 +1,13 @@
+Usage: gizmo [OPTIONS] COMMAND [ARGS]...
+
+  Manage gizmos.
+
+Options:
+  --version      Show the version and exit.
+  -v, --verbose  Say more.
+  --config PATH  Settings file.  [env var: GIZMO_CONFIG]
+  -h, --help     Show this message and exit.
+
+Commands:
+  init  Create a project.
+  run   Run a project.

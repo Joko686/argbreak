@@ -1,0 +1,21 @@
+                                                                                
+ Usage: gizmo run [OPTIONS]                                                     
+                                                                                
+ Run a project.                                                                 
+                                                                                
+┌─ Options ────────────────────────────────────────────────────────────────────┐
+│ *  --name                               <str>   Which project, by the name   │
+│                                                 it was created with, which   │
+│                                                 may be long.                 │
+│                                                 [required]                   │
+│    --jobs                       -j      <int>   Parallel jobs.               │
+│                                                 [env var: GIZMO_JOBS]        │
+│                                                 [default: 4]                 │
+│    --a-very-long-option-name-…          <str>   A flag too long for the      │
+│                                                 column.                      │
+│    --help                               <bool>  Show this message and exit.  │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌─ Danger zone ────────────────────────────────────────────────────────────────┐
+│ --force        <bool>  Overwrite files.                                      │
+└──────────────────────────────────────────────────────────────────────────────┘
+

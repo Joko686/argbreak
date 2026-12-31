@@ -295,3 +295,96 @@ fn argparse_choices_that_are_no_subcommands() {
                options:\n  -h, --help  show this help message and exit\n";
     check(&page(raw, &[]), &["-h --help"], &["<red,blue> {red|blue}"], &[], &[]);
 }
+
+#[test]
+fn click_pages() {
+    let root = page(include_str!("fixtures/click/root.txt"), &[]);
+    assert_eq!(root.dialect, Dialect::Click);
+    check(&root, &["--version", "-v --verbose", "--config <PATH>", "-h --help"], &[], &["init", "run"], &[]);
+    check(
+        &page(include_str!("fixtures/click/init.txt"), &["init"]),
+        &["--template <bin|lib> =bin {bin|lib}", "--shout --no-shout", "-f --force", "-h --help"],
+        &["<NAME>"],
+        &[],
+        &[],
+    );
+    check(
+        &page(include_str!("fixtures/click/run.txt"), &["run"]),
+        &[
+            "--name <TEXT> required",
+            "--jobs <INTEGER> =4 required",
+            "--level <INTEGER> =1",
+            "--tag <TEXT>",
+            "--header <TEXT> repeat",
+            "--a-very-long-option-name-that-needs-room <VALUE>",
+            "--mode <fast|safe|paranoid> =safe {fast|safe|paranoid}",
+            "--old deprecated",
+            "-h --help",
+        ],
+        &["<SCRIPT>", "[ARGS]..."],
+        &[],
+        &[],
+    );
+}
+
+#[test]
+fn click_typer_boxes() {
+    let root = page(include_str!("fixtures/click/typed-root.txt"), &[]);
+    assert_eq!(root.dialect, Dialect::Click);
+    check(
+        &root,
+        &["--verbose -v", "--install-completion", "--show-completion", "--help"],
+        &[],
+        &["init", "run"],
+        &[],
+    );
+    assert!(root.flags[2].description.ends_with("copy it or customize the installation."));
+    check(
+        &page(include_str!("fixtures/click/typed-init.txt"), &["init"]),
+        &["--template <bin|lib> =bin {bin|lib}", "--shout --no-shout =no-shout", "--help"],
+        &["<name>"],
+        &[],
+        &[],
+    );
+    // The name of line 14 is cut off with `…`, so it is reported and not guessed.
+    check(
+        &page(include_str!("fixtures/click/typed-run.txt"), &["run"]),
+        &["--name <str> required", "--jobs -j <int> =4", "--help", "--force"],
+        &[],
+        &[],
+        &[14],
+    );
+}
+
+#[test]
+fn click_rich_click_boxes() {
+    check(&page(include_str!("fixtures/click/rich-root.txt"), &[]), &["--help"], &[], &["init"], &[]);
+    let square = include_str!("fixtures/click/rich-init.txt");
+    // The corners of a terminal that can draw them round.
+    let round = square.replace('┌', "╭").replace('┐', "╮").replace('└', "╰").replace('┘', "╯");
+    for raw in [square.to_owned(), round] {
+        check(
+            &page(&raw, &["init"]),
+            &[
+                "--template <bin|lib> =bin {bin|lib}",
+                "--shout --no-shout",
+                "--jobs -j <INTEGER> =4 required",
+                "--help",
+            ],
+            &["<NAME>"],
+            &[],
+            &[],
+        );
+    }
+}
+
+#[test]
+fn click_wrapped_cells_that_are_not_text_are_reported() {
+    let raw = "Usage: gizmo [OPTIONS]\n\n╭─ Options ──────────────╮\n\
+               │ --mode  [fast|sa  Pick │\n\
+               │         fe]            │\n\
+               │ --help            Show this message and exit. │\n\
+               ╰────────────────────────╯\n";
+    let read = page(raw, &[]);
+    assert_eq!(read.uncertain.iter().map(|u| u.line).collect::<Vec<_>>(), [4]);
+}
