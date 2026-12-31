@@ -17,11 +17,23 @@ pub fn facts(text: &str) -> Facts {
     for note in notes(text) {
         read_note(note, &mut facts);
     }
+    facts.default = facts.default.or_else(|| stated_default(text));
     let lower = text.to_lowercase();
     if lower.starts_with("deprecated") || text.contains("DEPRECATED") {
         facts.deprecated = true;
     }
     facts
+}
+
+/// ripgrep: `The default value is auto, which ...`, with or without quotes.
+fn stated_default(text: &str) -> Option<String> {
+    let (_, after) = text.split_once("default value is ")?;
+    let word = after.split_whitespace().next()?;
+    // Only a single word that ends the clause is a value: `is the current
+    // directory` is not.
+    let word = word.strip_suffix([',', '.', ';'])?;
+    let value = unquote(word);
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 /// Adds what the description of `row` says to `flag`.
@@ -166,6 +178,14 @@ mod tests {
             assert_eq!(default(text).as_deref(), Some(value), "{text}");
         }
         assert_eq!(default("Use the default (see above)"), None);
+    }
+
+    #[test]
+    fn a_default_stated_in_a_sentence() {
+        assert_eq!(default("The default value is 'auto', which detects.").as_deref(), Some("auto"));
+        assert_eq!(default("The default value is auto, which detects.").as_deref(), Some("auto"));
+        assert_eq!(default("The default value is --.").as_deref(), Some("--"));
+        assert_eq!(default("The default value is the current directory."), None);
     }
 
     #[test]
