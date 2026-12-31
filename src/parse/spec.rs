@@ -20,7 +20,16 @@ pub fn parse(spec: &str) -> Option<Spec<'_>> {
     let mut cursor = Cursor::new(spec);
     let mut flag = Flag::default();
     let mut complete = true;
+    let mut after_long = false;
     loop {
+        cursor.skip_blanks();
+        let next_is_long = cursor.peek() == Some('-') && cursor.peek_at(1) == Some('-');
+        // cobra: `-f, --force --hostname`. A word in backquotes in the usage text
+        // took the place of the type. It is not another spelling of `--force`.
+        if after_long && next_is_long && flag.takes == Takes::Nothing {
+            complete = false;
+            break;
+        }
         cursor.skip_separators();
         if cursor.at_end() {
             break;
@@ -35,6 +44,7 @@ pub fn parse(spec: &str) -> Option<Spec<'_>> {
             complete = false;
             break;
         }
+        after_long = names.iter().any(|n| n.starts_with("--"));
         for name in names {
             if !flag.has(&name) {
                 flag.names.push(name);

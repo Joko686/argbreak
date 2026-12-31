@@ -1,0 +1,26 @@
+Run a project
+
+Usage:
+  gizmo run <script> [args...] [flags]
+
+Aliases:
+  run, start, r
+
+Examples:
+  gizmo run build.gz --name web
+
+Flags:
+      --color string[="always"]   use colours (default "auto")
+      --header stringArray        send a header
+  -h, --help                      help for run
+  -j, --jobs int                  parallel jobs (default 4)
+      --name string               which project (required)
+      --ratio float               share to use (default 0.5)
+      --tag strings               add a tag (default [a,b])
+      --timeout duration          how long to wait (default 30s)
+      --old string                which checks to run (DEPRECATED: use --mode)
+      --mode string               which checks to run (default "safe")
+
+Global Flags:
+      --config string   settings file (default "gizmo.toml")
+  -v, --verbose count   say more

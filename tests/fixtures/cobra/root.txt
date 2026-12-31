@@ -1,0 +1,21 @@
+Manage gizmos.
+
+Usage:
+  gizmo [flags]
+  gizmo [command]
+
+Project Commands:
+  init        Create a project
+  run         Run a project
+
+Additional Commands:
+  completion  Generate the autocompletion script for the specified shell
+  help        Help about any command
+
+Flags:
+      --config string   settings file (default "gizmo.toml")
+  -h, --help            help for gizmo
+  -v, --verbose count   say more
+      --version         version for gizmo
+
+Use "gizmo [command] --help" for more information about a command.

@@ -139,3 +139,89 @@ fn clap_older_alias_notes() {
     check(&read, &["-j --jobs --parallel -p -P <N>", "-h --help"], &[], &[], &[]);
     assert_eq!(read.flags[0].description, "Jobs");
 }
+
+#[test]
+fn cobra_default_template() {
+    let root = page(include_str!("fixtures/cobra/root.txt"), &[]);
+    assert_eq!(root.dialect, Dialect::Cobra);
+    check(
+        &root,
+        &["--config <string> =gizmo.toml", "-h --help", "-v --verbose repeat", "--version"],
+        &[],
+        &["init", "run", "completion", "help"],
+        &[],
+    );
+    let run = page(include_str!("fixtures/cobra/run.txt"), &["run"]);
+    assert_eq!(run.aliases, ["start", "r"]);
+    check(
+        &run,
+        &[
+            "--color [string] =auto",
+            "--header <stringArray> repeat",
+            "-h --help",
+            "-j --jobs <int> =4",
+            "--name <string> required",
+            "--ratio <float> =0.5",
+            "--tag <strings> =[a,b] repeat",
+            "--timeout <duration> =30s",
+            "--old <string> deprecated",
+            "--mode <string> =safe",
+            "--config <string> =gizmo.toml global",
+            "-v --verbose repeat global",
+        ],
+        &["<script>", "[args]..."],
+        &[],
+        &[],
+    );
+}
+
+#[test]
+fn cobra_as_gh_writes_it() {
+    let read = page(include_str!("fixtures/cobra/gh.txt"), &["issue"]);
+    assert_eq!(read.dialect, Dialect::Cobra);
+    assert_eq!(read.aliases, ["issues"]);
+    check(&read, &["-R --repo <[HOST/]OWNER/REPO>", "--help global"], &[], &["create", "list", "close"], &[]);
+}
+
+#[test]
+fn cobra_as_kubectl_writes_it() {
+    let read = page(include_str!("fixtures/cobra/kubectl.txt"), &["get"]);
+    assert_eq!(read.dialect, Dialect::Cobra);
+    check(
+        &read,
+        &["-A --all-namespaces =false", "--chunk-size <> =500", "-o --output <>", "-l --selector <>"],
+        &["<TYPE>"],
+        &[],
+        &[],
+    );
+    let raw = "Options:\n    -f, --filename=[]:\n\tFiles to use.\n";
+    check(&page(raw, &[]), &["-f --filename <> repeat"], &[], &[], &[]);
+}
+
+#[test]
+fn cobra_as_docker_writes_it() {
+    let read = page(include_str!("fixtures/cobra/docker.txt"), &[]);
+    assert_eq!(read.dialect, Dialect::Cobra);
+    check(
+        &read,
+        &[
+            "--config <string> =/home/me/.gizmo global",
+            "-c --context <string> global",
+            "-D --debug global",
+            "-H --host <list> repeat global",
+            "-l --log-level <string> =info global",
+        ],
+        &[],
+        &["run", "build", "buildx", "compose", "image"],
+        &[],
+    );
+}
+
+#[test]
+fn cobra_backquoted_words_are_no_spellings() {
+    // What gh prints for flags whose usage text quotes another flag.
+    let raw = "USAGE\n  gizmo edit [flags]\n\nFLAGS\n  -f, --force --hostname   Force it\n      \
+               --value --field      The value\n  -h, --hostname string    The host\n\nINHERITED FLAGS\n  --help   Show help for command\n";
+    let read = page(raw, &["edit"]);
+    check(&read, &["-f --force", "--value", "-h --hostname <string>", "--help global"], &[], &[], &[5, 6]);
+}
