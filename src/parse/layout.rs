@@ -123,7 +123,8 @@ fn title<'a>(line: &'a Line, rest: &[Line]) -> Option<(SectionKind, &'a str, boo
         return None;
     }
     let next = rest.iter().find(|l| !l.is_blank())?;
-    let leads = next.indent > line.indent || next.text.starts_with('-');
+    // npm starts the list below `Options:` with `[-x|--yes]` at the margin.
+    let leads = next.indent > line.indent || next.text.starts_with('-') || next.text.starts_with("[-");
     if !leads {
         return None;
     }
@@ -255,6 +256,11 @@ mod tests {
                 (SectionKind::GlobalOptions, "Global Flags".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_title_above_a_bracket_list() {
+        assert_eq!(kinds("Options:\n[-a|--all] [--json]\n").first().map(|k| k.0), Some(SectionKind::Options));
     }
 
     #[test]

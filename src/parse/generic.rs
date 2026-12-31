@@ -4,8 +4,8 @@ use super::layout::{self, Section, SectionKind};
 use super::rows::{self, Item, Row};
 use super::text::{HelpText, Line};
 use super::usage::{self, Usage};
-use super::{Context, HelpParser, Page, Subcommand, describe, is_command_name, spec};
-use crate::model::{Arg, Dialect, Doubt, Flag, Uncertain};
+use super::{Context, HelpParser, Page, Subcommand, bracket, describe, is_command_name, spec};
+use crate::model::{Arg, Dialect, Doubt, Flag, Takes, Uncertain};
 
 pub struct Generic;
 
@@ -99,13 +99,29 @@ fn program_matches(word: &str, program: &str) -> bool {
 
 /// Reads every flag entry in `body`. Other lines go to `prose`.
 pub fn flags<'a>(body: &'a [Line], global: bool, page: &mut Page, prose: &mut Vec<&'a Line>) {
+    let (brackets, body) = bracket::split(body);
+    let bracketed = bracket::read(brackets, &mut page.uncertain);
+    let npm = !bracketed.is_empty();
+    for (mut flag, number) in bracketed {
+        flag.global = global;
+        // `--color|--no-color|--color always`: with and without a value.
+        match page.flags.iter_mut().find(|f| f.names.iter().any(|n| flag.has(n))) {
+            Some(twin) if twin.takes != flag.takes => twin.takes = Takes::OptionalValue,
+            _ => add_flag(flag, &Line { number, indent: 0, text: String::new() }, page),
+        }
+    }
     for item in rows::flag_items(body) {
         match item {
             Item::Prose(line) => prose.push(line),
             Item::Row(row) => {
                 if let Some(mut flag) = flag(&row, page) {
                     flag.global = global;
-                    add_flag(flag, row.line, page);
+                    // The entries below npm's brackets only describe the flags.
+                    let described = |f: &&mut Flag| npm && f.names.iter().any(|n| flag.has(n));
+                    match page.flags.iter_mut().find(described) {
+                        Some(twin) if flag.takes == Takes::Nothing => describe_twin(twin, flag),
+                        _ => add_flag(flag, row.line, page),
+                    }
                 }
                 // The entry's own spellings are listed by now, so only mentions
                 // of other flags remain to be checked.
@@ -509,6 +525,32 @@ mod tests {
         let page = page(raw, "t", &[]);
         let lines: Vec<_> = page.uncertain.iter().map(|u| u.line).collect();
         assert_eq!(lines, [6]);
+    }
+
+    #[test]
+    fn npm_lists_flags_in_brackets() {
+        let raw = "Usage:\nnpm install\n\nOptions:\n\
+                   [-S|--save|--no-save|--save-dev] [-g|--global]\n\
+                   [--omit <dev|peer> [--omit <dev|peer> ...]] [--color|--color always]\n\n\
+                   \x20 -S|--save\n    Save it.\n\n  --omit\n    Leave out.\n";
+        let page = page(raw, "npm", &["install"]);
+        let names: Vec<_> = page.flags.iter().map(|f| f.names.join(" ")).collect();
+        assert_eq!(names, ["-S --save", "--no-save", "--save-dev", "-g --global", "--omit", "--color"]);
+        let omit = &page.flags[4];
+        assert_eq!((omit.takes, omit.repeatable), (Takes::Value, true));
+        assert_eq!(omit.choices, ["dev", "peer"]);
+        assert_eq!(omit.description, "Leave out.");
+        assert_eq!(page.flags[0].description, "Save it.");
+        assert_eq!(page.flags[5].takes, Takes::OptionalValue);
+        assert!(page.uncertain.is_empty(), "{:?}", page.uncertain);
+    }
+
+    #[test]
+    fn broken_brackets_are_reported() {
+        let page = page("Usage: t\n\nOptions:\n[--a] [--b\n[--c|d] loose\n", "t", &[]);
+        let lines: Vec<_> = page.uncertain.iter().map(|u| u.line).collect();
+        assert_eq!(lines, [4, 5]);
+        assert!(page.flags.iter().any(|f| f.has("--a")));
     }
 
     #[test]

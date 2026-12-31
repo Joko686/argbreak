@@ -7,6 +7,7 @@
 //! The rule for every parser: a line that is not understood becomes an
 //! [`Uncertain`] entry. It is never dropped and never guessed at.
 
+mod bracket;
 pub mod describe;
 pub mod generic;
 pub mod layout;
