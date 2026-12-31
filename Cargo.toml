@@ -1,0 +1,33 @@
+[package]
+name = "argbreak"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Find out whether a new version of a command-line program breaks the scripts that use it"
+license = "MIT"
+repository = "https://github.com/Joko686/argbreak"
+readme = "README.md"
+keywords = ["cli", "semver", "breaking-changes", "help", "diff"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = [".github", "docs/assets"]
+
+[dependencies]
+clap = { version = "4.5", features = ["derive", "wrap_help"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+terminal_size = "0.4"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
