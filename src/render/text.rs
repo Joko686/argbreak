@@ -202,9 +202,13 @@ impl Out {
 
     fn hit(&mut self, hit: &Hit) {
         let place = format!("{}:{}:{}:", hit.file, hit.line, hit.column);
+        // A path too long for the line breaks after a slash where possible.
+        let mut head: Vec<Word> = place.split_inclusive('/').map(|part| word(part, BOLD)).collect();
+        head.iter_mut().for_each(|part| part.gap = 0);
         let severity = hit.finding.severity;
         let label = phrase::severity(severity).to_uppercase();
-        self.put(&[], 2, &[word(&place, BOLD), word(&label, severity_color(severity))]);
+        head.push(word(&label, severity_color(severity)));
+        self.put(&[], 2, &head);
         self.source(hit);
         self.indented(SOURCE_INDENT, &message(&hit.finding));
         self.replacement(SOURCE_INDENT, &hit.finding);
@@ -299,21 +303,28 @@ fn summary(out: &mut Out, scan: &ScanReport, all: bool) {
         lines.dedup();
         lines.len()
     };
-    let mut parts = vec![
-        phrase::plural(scan.files as usize, "file"),
-        phrase::plural(scan.calls as usize, "call"),
-        phrase::plural(lines, "affected line"),
-    ];
+    let mut parts =
+        vec![phrase::plural(scan.files as usize, "file"), phrase::plural(scan.calls as usize, "call")];
+    if lines > 0 {
+        parts.push(phrase::plural(lines, "affected line"));
+    }
     let lost = scan.unresolved.len();
     if lost > 0 {
         parts.push(phrase::plural(lost, "unresolved call"));
     }
-    let mut text = parts.join(", ");
-    if lost > 0 && !all {
-        text.push_str(", list them with --all");
+    // Each count is one word, so that no line ends between a number and its noun.
+    let hint = lost > 0 && !all;
+    let last = parts.len() - 1;
+    let mut counts: Vec<Word> = parts
+        .iter()
+        .enumerate()
+        .map(|(at, part)| word(&format!("{part}{}", if at < last || hint { "," } else { "" }), PLAIN))
+        .collect();
+    if hint {
+        counts.extend(words("list them with --all", PLAIN));
     }
     out.gap();
-    out.put(&[], 2, &words(&text, PLAIN));
+    out.put(&[], 2, &counts);
     if all {
         for call in &scan.unresolved {
             out.indented(2, &[word(&format!("{}:{}", call.file, call.line), BOLD)]);
@@ -373,7 +384,7 @@ fn findings(out: &mut Out, report: &Report, scan: Option<&ScanReport>, all: bool
     }
     if listed.iter().any(|f| f.uncertain) {
         out.gap();
-        out.put(&[], 2, &words("(uncertain): help text that could not be read may explain it away.", DIM));
+        out.put(&[], 2, &words("(uncertain): unread help text may explain it away.", DIM));
     }
     let hidden = report.findings.len() - listed.len();
     if hidden > 0 {
@@ -449,6 +460,10 @@ fn semver(out: &mut Out, report: &Report) {
         let length: usize = line.iter().chain(&label).map(|w| w.gap + width(&w.text)).sum();
         if length > out.width {
             out.put(&[], 2, &line);
+            // Keeps the two values in one column.
+            if let Some(value) = label.last_mut() {
+                value.gap = 5;
+            }
             line = label;
         } else {
             line.extend(label);

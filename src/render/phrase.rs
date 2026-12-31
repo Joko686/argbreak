@@ -63,7 +63,7 @@ pub fn understated(report: &Report) -> Option<String> {
     let needed = report.semver.suggested;
     let actual = report.semver.actual.filter(|&actual| actual < needed)?;
     Some(format!(
-        "The release claims less than the changes require: it is a {} bump, they need a {} bump.",
+        "The release claims a {} bump, but these changes need a {} one.",
         bump(actual),
         bump(needed)
     ))
