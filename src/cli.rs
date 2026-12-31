@@ -1,0 +1,371 @@
+//! The command line of argbreak itself.
+
+use std::io::{self, IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::crawl::{self, Ask};
+use crate::model::Interface;
+use crate::parse::text::HelpText;
+use crate::parse::{self, Context};
+use crate::render::{self, Style};
+use crate::report::{Report, ScanReport, Severity};
+use crate::run::Limits;
+use crate::target::Target;
+use crate::{diff, scan, snapshot};
+
+/// Find out whether a new version of a command-line program breaks the scripts
+/// that use it.
+#[derive(Debug, Parser)]
+#[command(version, args_conflicts_with_subcommands = true, arg_required_else_help = true)]
+#[command(after_help = "\
+OLD and NEW are programs, command lines such as \"python -m pip\", or snapshot files.\n\
+Programs are started with a help flag and nothing else. Only compare programs you trust.\n\n\
+Exit status: 0 nothing found, 1 findings at or above --fail-on, 2 error")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[command(flatten)]
+    diff: Option<DiffArgs>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Compare two versions (same as `argbreak OLD NEW`)
+    Diff(DiffArgs),
+    /// Compare two versions and list the script lines that are affected
+    Scan(ScanArgs),
+    /// Write the interface of a program to a file that can be committed
+    Snapshot(SnapshotArgs),
+    /// Compare a program with its committed snapshot
+    Check(CheckArgs),
+    /// Show how a help text is read, to report parser problems
+    Parse(ParseArgs),
+}
+
+#[derive(Debug, Args)]
+struct DiffArgs {
+    /// Version that scripts use today
+    old: String,
+    /// Version to move to
+    new: String,
+    #[command(flatten)]
+    output: OutputArgs,
+    #[command(flatten)]
+    crawl: CrawlArgs,
+}
+
+#[derive(Debug, Args)]
+struct ScanArgs {
+    /// Version that scripts use today
+    old: String,
+    /// Version to move to
+    new: String,
+    /// Files and directories to search
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    #[command(flatten)]
+    output: OutputArgs,
+    #[command(flatten)]
+    crawl: CrawlArgs,
+}
+
+#[derive(Debug, Args)]
+struct SnapshotArgs {
+    /// Program or command line
+    program: String,
+    /// File to write, standard output if left out
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
+    #[command(flatten)]
+    crawl: CrawlArgs,
+}
+
+#[derive(Debug, Args)]
+struct CheckArgs {
+    /// Snapshot file
+    snapshot: PathBuf,
+    /// Program or command line
+    program: String,
+    /// Write the current interface to the snapshot file
+    #[arg(long)]
+    update: bool,
+    #[command(flatten)]
+    output: OutputArgs,
+    #[command(flatten)]
+    crawl: CrawlArgs,
+}
+
+#[derive(Debug, Args)]
+struct ParseArgs {
+    /// Help text, standard input if left out
+    file: Option<PathBuf>,
+    /// Program name the text belongs to
+    #[arg(long, default_value = "")]
+    name: String,
+}
+
+#[derive(Debug, Args)]
+struct OutputArgs {
+    /// Output format
+    #[arg(long, value_enum, default_value_t = Format::Text)]
+    format: Format,
+    /// Short for --format json
+    #[arg(long, conflicts_with = "format")]
+    json: bool,
+    /// Also show compatible changes and every help line in doubt
+    #[arg(short, long)]
+    all: bool,
+    /// Lowest severity that gives exit status 1
+    #[arg(long, value_enum, default_value_t = FailOn::Breaking, value_name = "SEVERITY")]
+    fail_on: FailOn,
+    /// When to use colour
+    #[arg(long, value_enum, default_value_t = When::Auto, value_name = "WHEN")]
+    color: When,
+}
+
+#[derive(Debug, Args)]
+struct CrawlArgs {
+    /// Flag that prints help
+    #[arg(long, default_value = "--help", value_name = "FLAG", allow_hyphen_values = true)]
+    help_flag: String,
+    /// Ask with `tool help sub` instead of `tool sub --help`
+    #[arg(long, conflicts_with = "help_flag")]
+    help_command: bool,
+    /// Seconds to wait for each help page
+    #[arg(long, default_value_t = 10, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=600))]
+    timeout: u64,
+    /// Levels of subcommands to follow
+    #[arg(long, default_value_t = 4, value_name = "LEVELS")]
+    max_depth: usize,
+    /// Most help pages to read per version
+    #[arg(long, default_value_t = 1000, value_name = "COUNT")]
+    max_commands: usize,
+    /// Help pages to read at the same time, by default up to 8
+    #[arg(short, long, value_name = "COUNT")]
+    jobs: Option<usize>,
+    /// Subcommand to leave out, such as "plugin run"
+    #[arg(long, value_name = "COMMAND")]
+    skip: Vec<String>,
+    /// Run the program in this directory instead of an empty temporary one
+    #[arg(long, value_name = "DIR")]
+    workdir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Format {
+    Text,
+    Markdown,
+    Json,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum FailOn {
+    /// Changes that make a working command line fail
+    Breaking,
+    /// Also changes that can alter the result
+    Risky,
+    /// Also help text that could not be read
+    Uncertain,
+    /// Always exit with 0 unless there is an error
+    Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum When {
+    Auto,
+    Always,
+    Never,
+}
+
+pub fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let command = match (cli.command, cli.diff) {
+        (Some(command), _) => command,
+        (None, Some(diff)) => Command::Diff(diff),
+        (None, None) => return ExitCode::from(2),
+    };
+    match run(command) {
+        Ok(code) => code,
+        Err(error) => {
+            // Nothing sensible is left to do if standard error is gone.
+            let _ = writeln!(io::stderr(), "argbreak: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(command: Command) -> Result<ExitCode, String> {
+    match command {
+        Command::Diff(args) => {
+            let (old, new) = both(&args.old, &args.new, &args.crawl)?;
+            let report = diff::compare(&old, &new)?;
+            finish(&report, None, &args.output)
+        }
+        Command::Scan(args) => {
+            let (old, new) = both(&args.old, &args.new, &args.crawl)?;
+            let report = diff::compare(&old, &new)?;
+            let found = scan::scan(&old, &new, &report, &args.paths)?;
+            finish(&report, Some(&found), &args.output)
+        }
+        Command::Snapshot(args) => {
+            let interface = read(&args.program, &args.crawl)?;
+            match &args.output {
+                Some(path) => snapshot::save(path, &interface)?,
+                None => print(&snapshot::to_json(&interface)?)?,
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Check(args) => {
+            let old = snapshot::load(&args.snapshot)?;
+            let new = read(&args.program, &args.crawl)?;
+            let report = diff::compare(&old, &new)?;
+            if args.update {
+                snapshot::save(&args.snapshot, &new)?;
+            }
+            let code = finish(&report, None, &args.output)?;
+            Ok(if args.update { ExitCode::SUCCESS } else { code })
+        }
+        Command::Parse(args) => {
+            let raw = match &args.file {
+                Some(path) => {
+                    std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?
+                }
+                None => {
+                    let mut raw = Vec::new();
+                    io::stdin().read_to_end(&mut raw).map_err(|e| e.to_string())?;
+                    raw
+                }
+            };
+            let help = HelpText::new(&String::from_utf8_lossy(&raw));
+            let context = Context { program: &args.name, path: &[] };
+            let page = parse::parse(&help, context);
+            print(&format!("{page:#?}\n"))?;
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// Reads both versions at the same time.
+fn both(old: &str, new: &str, args: &CrawlArgs) -> Result<(Interface, Interface), String> {
+    std::thread::scope(|scope| {
+        let old = scope.spawn(|| read(old, args));
+        let new = read(new, args);
+        let old = old.join().map_err(|_| "reading the old version failed".to_owned())?;
+        Ok((old?, new?))
+    })
+}
+
+/// Loads a snapshot file, or runs a program.
+fn read(source: &str, args: &CrawlArgs) -> Result<Interface, String> {
+    let path = Path::new(source);
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        return snapshot::load(path);
+    }
+    let target = Target::parse(source)?;
+    let options = crawl::Options {
+        ask: if args.help_command { Ask::Command } else { Ask::Flag(help_flag(&args.help_flag)?) },
+        limits: Limits { timeout: Duration::from_secs(args.timeout), ..crawl::Options::default().limits },
+        max_depth: args.max_depth,
+        max_commands: args.max_commands,
+        jobs: args.jobs.unwrap_or(crawl::Options::default().jobs).clamp(1, 64),
+        skip: args.skip.clone(),
+        workdir: args.workdir.clone(),
+    };
+    let crawled = crawl::crawl(&target, &options).map_err(|e| e.to_string())?;
+    for warning in &crawled.warnings {
+        let _ = writeln!(io::stderr(), "argbreak: warning: {warning}");
+    }
+    Ok(crawled.interface)
+}
+
+/// Accepts only flags that ask for help, so that a typo cannot start real work.
+fn help_flag(flag: &str) -> Result<Vec<String>, String> {
+    let mut words = flag.split_whitespace();
+    let first = words.next().unwrap_or_default();
+    let name = first.trim_start_matches(['-', '/']).to_ascii_lowercase();
+    let asks = first.starts_with(['-', '/'])
+        && matches!(name.as_str(), "h" | "?" | "help" | "help-all" | "helpfull" | "usage");
+    // curl: `--help all`
+    let topic = words.next().is_none_or(|w| matches!(w, "all" | "full"));
+    if asks && topic && words.next().is_none() {
+        Ok(flag.split_whitespace().map(str::to_owned).collect())
+    } else {
+        Err(format!(
+            "`{flag}` is not a help flag; use --help, -h, -help, -?, --help-all, --helpfull, --usage or \"--help all\""
+        ))
+    }
+}
+
+fn finish(report: &Report, scan: Option<&ScanReport>, args: &OutputArgs) -> Result<ExitCode, String> {
+    let style = Style {
+        color: use_color(args.color),
+        width: terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0)),
+        all: args.all,
+    };
+    let format = if args.json { Format::Json } else { args.format };
+    let text = match format {
+        Format::Text => render::text::render(report, scan, style),
+        Format::Markdown => render::markdown::render(report, scan, style),
+        Format::Json => render::json(report, scan)?,
+    };
+    print(&text)?;
+    // With scripts at hand, only what they use counts.
+    let has = |severity| match scan {
+        Some(scan) => scan.hits.iter().any(|h| h.finding.severity == severity),
+        None => report.count(severity) > 0,
+    };
+    let unclear = || report.has_doubts() || scan.is_some_and(|s| !s.unresolved.is_empty());
+    let failed = match args.fail_on {
+        FailOn::Never => false,
+        FailOn::Breaking => has(Severity::Breaking),
+        FailOn::Risky => has(Severity::Breaking) || has(Severity::Risky),
+        FailOn::Uncertain => has(Severity::Breaking) || has(Severity::Risky) || unclear(),
+    };
+    Ok(if failed { ExitCode::from(1) } else { ExitCode::SUCCESS })
+}
+
+fn use_color(when: When) -> bool {
+    match when {
+        When::Always => true,
+        When::Never => false,
+        When::Auto => {
+            let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+            io::stdout().is_terminal()
+                && !set("NO_COLOR")
+                && std::env::var_os("TERM").is_none_or(|t| t != "dumb")
+        }
+    }
+}
+
+/// Prints to standard output. A closed pipe, as in `argbreak ... | head`, is fine.
+fn print(text: &str) -> Result<(), String> {
+    match io::stdout().write_all(text.as_bytes()) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(format!("cannot write the result: {e}")),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn only_help_flags_are_passed_on() {
+        for ok in ["--help", "-h", "-help", "/?", "--helpfull", "--help all"] {
+            assert!(help_flag(ok).is_ok(), "{ok}");
+        }
+        for bad in ["--delete", "help", "-x", "", "--help; rm", "--help x", "--help all x"] {
+            assert!(help_flag(bad).is_err(), "{bad}");
+        }
+    }
+}

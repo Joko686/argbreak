@@ -1,0 +1,32 @@
+//! Turns reports into text for terminals, Markdown and JSON.
+
+pub mod markdown;
+pub mod text;
+
+use serde::Serialize;
+
+use crate::report::{Report, ScanReport};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Style {
+    pub color: bool,
+    /// Terminal width in columns.
+    pub width: usize,
+    /// Also show compatible changes and every line in doubt.
+    pub all: bool,
+}
+
+#[derive(Serialize)]
+struct Json<'a> {
+    #[serde(flatten)]
+    report: &'a Report,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scan: Option<&'a ScanReport>,
+}
+
+/// The whole result as one JSON object. Nothing is left out or shortened.
+pub fn json(report: &Report, scan: Option<&ScanReport>) -> Result<String, String> {
+    let mut json = serde_json::to_string_pretty(&Json { report, scan }).map_err(|e| e.to_string())?;
+    json.push('\n');
+    Ok(json)
+}
