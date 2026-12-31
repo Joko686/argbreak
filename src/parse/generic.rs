@@ -76,12 +76,18 @@ pub fn usage_forms(sections: &[Section<'_>], context: Context<'_>) -> Vec<String
         let program = inline.and_then(|t| t.split_whitespace().next()).unwrap_or(context.program).to_owned();
         let start = forms.len();
         forms.extend(inline.map(str::to_owned));
+        // Indent and first word of the first form below the title.
+        let mut lead: Option<(usize, &str)> = None;
         for line in section.body.iter().filter(|l| !l.is_blank()) {
             let text = line.text.as_str();
             let text = text.strip_prefix("or:").map_or(text, str::trim);
             let text = text.strip_prefix("$ ").unwrap_or(text);
             let first = text.split_whitespace().next().unwrap_or_default();
-            let starts = first == program || program_matches(first, context.program);
+            // pip writes several forms that start with the full path of Python,
+            // which is not the name of the program.
+            let again = lead == Some((line.indent, first));
+            lead = lead.or(Some((line.indent, first)));
+            let starts = again || first == program || program_matches(first, context.program);
             if starts || forms.len() == start {
                 forms.push(text.to_owned());
             } else if let Some(form) = forms.last_mut() {
@@ -577,6 +583,17 @@ mod tests {
         let lines: Vec<_> = page.uncertain.iter().map(|u| u.line).collect();
         assert_eq!(lines, [4, 5]);
         assert!(page.flags.iter().any(|f| f.has("--a")));
+    }
+
+    #[test]
+    fn usage_forms_that_start_with_a_path_stay_apart() {
+        let python = r"C:\v\Scripts\python.exe -m pip cache";
+        let raw = format!(
+            "Usage:   \n  {python} dir\n  {python} info\n  {python} list [<pattern>]\n\n\
+                           Options:\n  -h, --help  Help\n  --no-input  No input\n"
+        );
+        let read = page(&raw, "pip", &["cache"]);
+        assert!(read.args.is_empty(), "{:?}", read.args);
     }
 
     #[test]

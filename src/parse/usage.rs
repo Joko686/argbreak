@@ -115,8 +115,15 @@ fn tokens(form: &str) -> Vec<String> {
 fn skip_program(tokens: &[String], path: &[String]) -> usize {
     let is = |at: usize, word: &str| tokens.get(at).is_some_and(|t| t == word);
     let mut at = 1;
-    // `python -m tool`
-    if is(at, "-m") {
+    // `python -m tool`, where Python may be written as a full path with spaces.
+    let python = |t: &String| t.rsplit(['/', '\\']).next().is_some_and(|f| f.starts_with("python"));
+    let module = tokens
+        .windows(2)
+        .take(6)
+        .position(|w| w.first().is_some_and(python) && w.get(1).is_some_and(|t| t == "-m"));
+    if let Some(module) = module {
+        at = module + 3;
+    } else if is(at, "-m") {
         at += 2;
     }
     for name in path {
@@ -197,6 +204,7 @@ mod tests {
         assert_eq!(args("tool.py [-h] [--x X] file [file ...]", &[]), ["<file>..."]);
         assert_eq!(args("tool [FILE] ...", &[]), ["[FILE]..."]);
         assert_eq!(args("python -m tool <a>", &[]), ["<a>"]);
+        assert_eq!(args(r"C:\Program Files\Py\python.exe -m pip cache <a>", &["cache"]), ["<a>"]);
     }
 
     #[test]
