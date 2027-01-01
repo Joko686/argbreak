@@ -115,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make build
-      - uses: Joko686/argbreak@v0.1.0
+      - uses: Joko686/argbreak@v0.2.0
         with:
           old: mytool.json      # the committed snapshot
           new: ./build/mytool

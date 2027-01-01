@@ -37,7 +37,7 @@ inputs:
     description: Token for the comment, needs the permission pull-requests write
     default: ${{ github.token }}
   version:
-    description: Release of argbreak to install, such as v0.1.0. The default is the release of this action.
+    description: Release of argbreak to install, such as v0.2.0. The default is the release of this action.
     default: ""
   binary:
     description: Path of an argbreak binary to use instead of a release
