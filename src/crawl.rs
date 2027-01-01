@@ -14,7 +14,7 @@ use std::time::Duration;
 use crate::model::{Command, Doubt, Interface, Status};
 use crate::parse::text::HelpText;
 use crate::parse::{self, Context, Page, Subcommand};
-use crate::run::{self, Failure, Limits, Scratch};
+use crate::run::{self, Failure, Limits, Scratch, Surroundings};
 use crate::target::Target;
 
 #[derive(Debug, Clone)]
@@ -198,7 +198,7 @@ impl Crawler<'_> {
         // The first start of a freshly downloaded program can take much longer,
         // because a virus scanner looks at it.
         let limits = Limits { timeout: self.options.limits.timeout * 3, ..self.options.limits };
-        let output = run::capture(&self.target.program, &args, &self.dir, limits);
+        let output = self.run(&args, limits);
         let output = output.map_err(|failure| match failure {
             Failure::Start(e) => Error::Start(shown.clone(), e),
             Failure::Timeout => Error::Timeout(shown.clone(), limits.timeout),
@@ -208,12 +208,16 @@ impl Crawler<'_> {
 
     fn page(&self, path: &[String]) -> Fetched {
         let args = self.args(path);
-        let output = run::capture(&self.target.program, &args, &self.dir, self.options.limits);
+        let output = self.run(&args, self.options.limits);
         let output = output.map_err(|failure| match failure {
             Failure::Start(e) => format!("could not be started: {e}"),
             Failure::Timeout => format!("no answer within {} s", self.options.limits.timeout.as_secs_f32()),
         })?;
         self.read(&output, path).ok_or_else(|| "did not print a readable help page".to_owned())
+    }
+
+    fn run(&self, args: &[String], limits: Limits) -> Result<run::Output, Failure> {
+        run::capture(&self.target.program, args, &self.dir, Surroundings::Inherited, limits)
     }
 
     /// Prefers standard output. Many programs print help to standard error.

@@ -239,6 +239,7 @@ impl Scan<'_> {
             after: None,
             replacement: self.new.flag(&call.path, name).is_some().then(|| name.clone()),
             uncertain: false,
+            probe: None,
         };
         self.hit(used.word, &finding, found);
     }

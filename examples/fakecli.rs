@@ -37,6 +37,12 @@ fn main() {
             std::fs::write("leftover", "x").unwrap();
             print!("{}", page.trim_start_matches("!write\n"));
         }
+        "!env" => {
+            for (name, value) in std::env::vars_os() {
+                println!("{}={}", name.to_string_lossy(), value.to_string_lossy());
+            }
+            std::process::exit(7);
+        }
         "!cwd" => {
             let here = std::env::current_dir().unwrap();
             print!("{}", page.trim_start_matches("!cwd\n").replace("HERE", &here.to_string_lossy()));
