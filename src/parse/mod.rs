@@ -14,6 +14,7 @@ pub mod click;
 pub mod cobra;
 pub mod commander;
 pub mod describe;
+pub mod fang;
 pub mod generic;
 pub mod goflag;
 pub mod layout;
@@ -83,6 +84,7 @@ pub trait HelpParser: Sync {
 pub fn parsers() -> &'static [&'static dyn HelpParser] {
     &[
         &clap::Clap,
+        &fang::Fang,
         &cobra::Cobra,
         &argparse::Argparse,
         &click::Click,

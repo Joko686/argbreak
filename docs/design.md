@@ -61,7 +61,8 @@ example when a flag is gone from a page that has unreadable lines.
 2. Flags match by any long spelling. If only a short one is left, the descriptions have
    to agree, otherwise the flag was given to another option (`flag-rebound`).
 3. A flag that is gone is compared with the new flags of the page. A close match is
-   reported as a rename, with the replacement.
+   reported as a rename, with the replacement, unless a flag that both versions have fits
+   as well.
 4. The same finding on a command and on the commands below it is reported once.
 
 ## How a flag is tried
@@ -74,6 +75,9 @@ answer means. For each command, a made-up option finds the form that works:
 | `tool --help --flag` | error | help | cobra, click |
 | `tool --flag --help --help` | error | help | clap, Go, optparse, GNU |
 | `tool --flag=1 --help --help`, or `--flag` without its value | help | error | argparse |
+
+A single dash with several letters, such as `-ac`, gives no answer in the third form:
+argparse reads `-ac=1` as `-a` with a value.
 
 The help flag is there twice because an option may take the next word as its value. The
 third form misuses the option on purpose; a listed option shows first that misuse is

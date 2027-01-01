@@ -131,7 +131,9 @@ fn parser(dir: &str, args: &[String], rules: &str) {
         return;
     }
     let name = if command.is_empty() { "root".to_owned() } else { command.join("-") };
-    match std::fs::read_to_string(Path::new(dir).join(format!("{name}.txt"))) {
+    let page = |name: &str| std::fs::read_to_string(Path::new(dir).join(format!("{name}.txt")));
+    // `default.txt` is the page of the command that runs for unknown names.
+    match page(&name).or_else(|_| page("default")) {
         Ok(page) => print!("{page}"),
         Err(_) => fail(format!("unknown command '{}'", command.join(" "))),
     }

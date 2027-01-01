@@ -113,7 +113,7 @@ fn every_change_to_a_flag() {
         ),
         (
             "  --color <W>  When",
-            "  --color[=<W>]  When",
+            "  --color [<W>]  When",
             Risky,
             Kind::FlagValueOptional,
             "--color",
@@ -523,4 +523,99 @@ fn one_removed_flag_is_one_breaking_finding() {
         assert_eq!(&found[0].command, path);
     }
     assert!(checked > 200);
+}
+
+#[test]
+fn an_optional_value_behind_an_equals_sign() {
+    let change = |old, new| {
+        let found = rows(old, new);
+        assert_eq!(found.len(), 1, "{found:?}");
+        (found[0].severity, found[0].message.clone())
+    };
+    let optional = "  --wait[=WHO]  Wait";
+    assert_eq!(
+        change("  --wait  Wait", optional),
+        (Compatible, "--wait now also accepts a value after =".into())
+    );
+    assert_eq!(
+        change("  --wait <WHO>  Wait", optional),
+        (Breaking, "--wait no longer takes the next word as its value, only after =".into())
+    );
+    assert_eq!(change("  --wait  Wait", "  --wait [WHO]  Wait").0, Risky);
+}
+
+#[test]
+fn only_clap_insists_on_an_equals_sign() {
+    let (old, new) = ("  --wait=<WHO>  Wait", "  --wait[=<WHO>]  Wait");
+    let found = rows(old, new);
+    assert_eq!((found[0].severity, found[0].uncertain), (Risky, true), "{found:?}");
+    let clap = with(tool(&[("", "", old)]), "", |c| c.dialect = Dialect::Clap);
+    let found = compare(&clap, &tool(&[("", "", new)])).findings;
+    assert_eq!(
+        (found[0].severity, found[0].message.as_str()),
+        (Compatible, "the value of --wait is now optional")
+    );
+}
+
+#[test]
+fn a_member_of_a_family_is_no_new_name() {
+    // `--json-indent-width` was there before, so `--yaml-indent-width` does not
+    // replace `--json-indent-size`.
+    let kept = "  --json-indent-width <N>  The size of the indentation in JSON files\n";
+    let old = format!("{kept}  --json-indent-size <N>  The size of the indentation in JSON files\n");
+    let new = format!("{kept}  --yaml-indent-width <N>  The size of the indentation in YAML files\n");
+    let found = rows(&old, &new);
+    let kinds: Vec<_> = found.iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::FlagRemoved, Kind::FlagAdded]);
+
+    // The others of the family may be gone as well.
+    let found = rows(
+        "  --try-html  Enable formatting HTML files\n  --try-yaml  Enable formatting YAML files\n",
+        "  --try-sql  Enable formatting SQL files\n",
+    );
+    let kinds: Vec<_> = found.iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::FlagRemoved, Kind::FlagRemoved, Kind::FlagAdded]);
+}
+
+#[test]
+fn a_layout_without_values_says_nothing_about_them() {
+    let old = tool(&[("", "", "  --out <F>  Target\n  --gone  Old")]);
+    let new = with(tool(&[("", "", "  --out  Target")]), "", |c| c.dialect = Dialect::Fang);
+    let found = compare(&old, &new).findings;
+    assert_eq!(found.iter().map(|f| f.subject.as_str()).collect::<Vec<_>>(), ["--gone"]);
+}
+
+#[test]
+fn commands_below_an_unread_page_did_not_move() {
+    let old = tool(&[("", "", ""), ("box", "", ""), ("box logs", "", LOGS)]);
+    let new = tool(&[("", "", ""), ("box", "", ""), ("run", "", ""), ("run logs", "", LOGS)]);
+    let moved = compare(&old, &new).findings;
+    assert!(moved.iter().any(|f| f.message == "command box logs moved to run logs"), "{moved:?}");
+
+    let new = with(new, "box", |c| c.status = Status::Unread("no answer within 10 s".into()));
+    let found = compare(&old, &new).findings;
+    let kinds: Vec<_> = found.iter().filter(|f| f.severity != Compatible).map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::CommandUnread], "{found:?}");
+}
+
+#[test]
+fn a_new_layout_leaves_arguments_in_doubt() {
+    let old = tool(&[("", "", ""), ("add", "[NAME]...", "")]);
+    let new = tool(&[("", "", ""), ("add", "<NAME>", "")]);
+    let severities = |new: &Interface| {
+        let found = compare(&old, new).findings;
+        found.iter().map(|f| (f.kind, f.severity, f.uncertain)).collect::<Vec<_>>()
+    };
+    assert_eq!(severities(&new), [(Kind::ArgRequired, Breaking, false), (Kind::ArgSingle, Breaking, false)]);
+    // Another page shows that the program prints its help in another way now.
+    let new = with(new, "", |c| c.dialect = Dialect::Click);
+    assert_eq!(severities(&new), [(Kind::ArgRequired, Risky, true), (Kind::ArgSingle, Risky, true)]);
+}
+
+#[test]
+fn a_placeholder_among_values_is_no_value() {
+    assert!(rows("  --max <N>  Limit", "  --max <none|NUMBER>  Limit").is_empty());
+    let kinds: Vec<_> =
+        rows("  --max <N>  Limit", "  --max <none|all>  Limit").iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::ChoicesRestricted]);
 }

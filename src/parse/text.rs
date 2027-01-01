@@ -22,7 +22,7 @@ const TAB: usize = 8;
 
 impl HelpText {
     pub fn new(raw: &str) -> Self {
-        let lines = clean(&without_env_values(raw))
+        let mut lines: Vec<Line> = clean(&without_env_values(raw))
             .iter()
             .zip(1u32..)
             .map(|(line, number)| {
@@ -34,6 +34,14 @@ impl HelpText {
                 }
             })
             .collect();
+        join_split_values(&mut lines);
+        // fang indents the whole page, titles included.
+        let least = lines.iter().filter(|l| !l.is_blank()).map(|l| l.indent).min().unwrap_or(0);
+        let titled = lines.iter().any(|l| l.indent == least && l.text == "USAGE");
+        let margin = if titled { least } else { 0 };
+        for line in &mut lines {
+            line.indent = line.indent.saturating_sub(margin);
+        }
         Self { lines, truncated: false }
     }
 
@@ -46,6 +54,21 @@ impl HelpText {
 impl Line {
     pub fn is_blank(&self) -> bool {
         self.text.is_empty()
+    }
+}
+
+/// bpaf breaks the line between `--format=` and a long `<a|b|c>`.
+fn join_split_values(lines: &mut [Line]) {
+    for at in 1..lines.len() {
+        let Some((flag, value)) = lines.get_mut(at - 1..=at).and_then(|pair| match pair {
+            [flag, value] => Some((flag, value)),
+            _ => None,
+        }) else {
+            continue;
+        };
+        if flag.text.starts_with('-') && flag.text.ends_with('=') && value.text.starts_with('<') {
+            flag.text.push_str(&std::mem::take(&mut value.text));
+        }
     }
 }
 

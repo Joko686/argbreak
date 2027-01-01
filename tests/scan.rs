@@ -186,6 +186,15 @@ fn what_cannot_be_followed_is_listed() {
 }
 
 #[test]
+fn a_word_that_is_no_name_is_an_argument() {
+    // yq lists commands, but its help does not say that it also takes an
+    // expression.
+    let found = run(&[("a.sh", "gizmo -v '.image.tag = 1' values.yaml --config x\n")]);
+    assert!(found.unresolved.is_empty(), "{:?}", found.unresolved);
+    assert_eq!(found.hits[0].finding.subject, "--config");
+}
+
+#[test]
 fn every_kind_of_file_is_searched_in_a_stable_order() {
     let call = "gizmo logs";
     let files = [

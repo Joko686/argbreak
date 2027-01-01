@@ -62,6 +62,8 @@ pub enum Status {
 pub enum Dialect {
     Clap,
     Cobra,
+    /// cobra with the help layout of fang, which leaves out the values of flags.
+    Fang,
     Argparse,
     Click,
     Commander,
@@ -77,6 +79,11 @@ pub struct Flag {
     pub names: Vec<String>,
     #[serde(default, skip_serializing_if = "Takes::is_nothing")]
     pub takes: Takes,
+    /// The help shows the value behind `=`. An optional value then never is the
+    /// next word. For a required one only clap is that strict, others merely
+    /// recommend it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub attached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

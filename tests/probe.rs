@@ -168,3 +168,41 @@ fn without_a_help_flag_nothing_is_tried() {
     assert_eq!(tried.answer("--gone"), Answer::NotTried);
     assert!(!tried.pages.file("calls.log").unwrap().contains("gone"));
 }
+
+#[test]
+fn a_default_command_answers_for_every_name() {
+    let old = "Usage: fakecli <command>\n\nCommands:\n  one    First\n  two    Second\n  three  Third\n";
+    let new = "Usage: fakecli <command>\n\nCommands:\n  one   First\n";
+    let page = "Usage: fakecli x [options]\n\nOptions:\n  --fast   Hurry\n  --help   Help\n";
+    let old = [("root", old), ("one", page), ("two", page), ("three", page)];
+    let new =
+        [("root", new), ("one", page), ("two", page), ("default", page), ("parser", "strict\n--fast\n")];
+    let tried = try_with(&old, &new, &Options::default());
+    for name in ["two", "three"] {
+        assert_eq!(tried.answer(name), Answer::NotTried, "{:?}", tried.finding(name));
+        assert_eq!(tried.finding(name).severity, Severity::Breaking);
+    }
+}
+
+#[test]
+fn a_bundle_of_letters_is_no_proof() {
+    // argparse reads `-ab=1` as `-a` with a value, so silence says nothing.
+    let old = "Usage: fakecli [options]\n\nOptions:\n  -ab   Both\n  -cd   Stays\n  --help   Help\n";
+    let new = old.replace("  -ab   Both\n", "");
+    let tried =
+        try_with(&[("root", old)], &[("root", &new), ("parser", "lenient\n-cd\n")], &Options::default());
+    assert_eq!(tried.answer("-ab"), Answer::Unclear, "{:?}", tried.finding("-ab"));
+    assert_eq!(tried.finding("-ab").severity, Severity::Breaking);
+}
+
+#[test]
+fn an_option_that_lost_its_value_is_not_gone() {
+    let old =
+        "Usage: fakecli [options]\n\nOptions:\n  --size N   Size\n  --keep N   Stays\n  --help   Help\n";
+    let new = old.replace("  --size N   Size\n", "");
+    let answer = |rules: &str| {
+        try_with(&[("root", old)], &[("root", &new), ("parser", rules)], &Options::default()).answer("--size")
+    };
+    assert_eq!(answer("lenient\n--keep VALUE\n--size\n"), Answer::Unclear);
+    assert_eq!(answer("lenient\n--keep VALUE\n"), Answer::Rejected);
+}
