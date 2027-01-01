@@ -33,12 +33,11 @@ pub fn compare(
                 continue;
             }
             let score = likeness(flag, other);
-            // A flag that was there all along and fits as well shows that the
-            // new one only belongs to the same family.
+            // Another old flag that fits as well shows that the new one only
+            // belongs to the same family.
             let family = || {
-                let others =
-                    before.flags.iter().zip(&matched).filter(|(f, m)| m.is_some() && !std::ptr::eq(*f, flag));
-                others.map(|(f, _)| likeness(flag, f)).fold(0.0, f64::max)
+                let others = before.flags.iter().filter(|f| !std::ptr::eq(*f, flag));
+                others.map(|f| likeness(flag, f)).fold(0.0, f64::max)
             };
             if score >= 0.6 && score > family() {
                 guesses.push((score, i, j));
@@ -65,9 +64,9 @@ pub fn compare(
         match now {
             Some(now) if hides_values(before, after) => {
                 let now = Flag { takes: flag.takes, attached: flag.attached, ..(*now).clone() };
-                changed(new, pair, flag, &now, after, found);
+                changed(new, pair, flag, &now, before, after, found);
             }
-            Some(now) => changed(new, pair, flag, now, after, found),
+            Some(now) => changed(new, pair, flag, now, before, after, found),
             None => removed(new, pair, flag, after, found),
         }
     }
@@ -212,13 +211,14 @@ fn changed(
     pair: &Pair<'_>,
     before: &Flag,
     now: &Flag,
+    old_page: &Command,
     page: &Command,
     found: &mut Vec<Finding>,
 ) {
     let path = pair.old;
     spellings(new, pair, before, now, page, found);
     let label = before.names.iter().find(|n| is_long(n) && now.has(n)).map_or(now.label(), String::as_str);
-    values(path, label, before, now, found);
+    values(path, label, before, now, old_page.dialect, found);
     if now.required && !before.required {
         found.push(finding(Breaking, Kind::FlagRequired, path, label, format!("{label} is now required")));
     } else if before.required && !now.required {
@@ -281,7 +281,7 @@ fn spellings(
     }
 }
 
-fn values(path: &str, label: &str, before: &Flag, now: &Flag, found: &mut Vec<Finding>) {
+fn values(path: &str, label: &str, before: &Flag, now: &Flag, layout: Dialect, found: &mut Vec<Finding>) {
     use Takes::{Nothing, OptionalValue, Value};
     let placeholder = |f: &Flag| f.value_name.clone().unwrap_or_default();
     let change = match (before.takes, now.takes) {
@@ -299,7 +299,7 @@ fn values(path: &str, label: &str, before: &Flag, now: &Flag, found: &mut Vec<Fi
         (Nothing, OptionalValue) if now.attached => {
             Some((Compatible, Kind::FlagValueOptional, format!("{label} now also accepts a value after =")))
         }
-        (Value, OptionalValue) if now.attached && !before.attached => Some((
+        (Value, OptionalValue) if now.attached && !(before.attached && layout == Dialect::Clap) => Some((
             Breaking,
             Kind::FlagValueOptional,
             format!("{label} no longer takes the next word as its value, only after ="),
@@ -321,7 +321,10 @@ fn values(path: &str, label: &str, before: &Flag, now: &Flag, found: &mut Vec<Fi
     };
     if let Some((severity, kind, message)) = change {
         found.push(
-            finding(severity, kind, path, label, message).change(placeholder(before), placeholder(now)),
+            finding(severity, kind, path, label, message)
+                .change(placeholder(before), placeholder(now))
+                // `--x=<V>` may have been the only way before as well.
+                .doubt_if(before.attached && severity == Breaking && now.takes == OptionalValue),
         );
         if before.takes == Nothing || now.takes == Nothing {
             return;

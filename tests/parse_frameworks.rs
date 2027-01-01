@@ -521,9 +521,8 @@ fn values_that_need_an_equals_sign() {
         "Usage: gizmo\n\nOptions:\n  --a[=<X>]  x\n  --b=<X>  x\n  --c <X>  x\n  -h, --help  Print help\n";
     let attached = |raw: &str| page(raw, &[]).flags.iter().map(|f| f.attached).collect::<Vec<_>>();
     assert_eq!(attached(clap), [true, true, false, false]);
-    // Elsewhere `--b=X` only shows one of two ways to write it.
     let gnu = "Usage: gizmo\n\nOptions:\n  --a[=X]  x\n  --b=X  x\n  --c [X]  x\n";
-    assert_eq!(attached(gnu), [true, false, false]);
+    assert_eq!(attached(gnu), [true, true, false]);
     let cobra = "Usage:\n  gizmo [flags]\n\nFlags:\n      --a string[=\"x\"]   x\n      --b string   x\n  \
                  -h, --help   help for gizmo\n";
     assert_eq!(attached(cobra), [true, false, false]);

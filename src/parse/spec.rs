@@ -228,7 +228,6 @@ impl Cursor {
         }
         // `[HOST/]OWNER/REPO` is one required value, not an optional one.
         let optional = self.peek() == Some('[') && !self.glued();
-        // Clap means it when it writes `--x=<V>`. Others only recommend it.
         let equals = first == '=' || (optional && self.peek_at(1) == Some('='));
         flag.attached |= attached && equals;
         let mut words = 0;

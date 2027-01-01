@@ -25,7 +25,7 @@ pub mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::{Arg, Dialect, Flag, Lines, Takes, Uncertain};
+use crate::model::{Arg, Dialect, Flag, Lines, Uncertain};
 use text::HelpText;
 
 /// Where a help page comes from.
@@ -105,11 +105,6 @@ pub fn parse(help: &HelpText, context: Context<'_>) -> Page {
     }
     let mut page = best.0.parse(help, context);
     page.dialect = best.0.dialect();
-    if page.dialect != Dialect::Clap {
-        for flag in page.flags.iter_mut().filter(|f| f.takes == Takes::Value) {
-            flag.attached = false;
-        }
-    }
     page.finish(help);
     page
 }

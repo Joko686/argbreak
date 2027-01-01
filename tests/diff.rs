@@ -545,6 +545,19 @@ fn an_optional_value_behind_an_equals_sign() {
 }
 
 #[test]
+fn only_clap_insists_on_an_equals_sign() {
+    let (old, new) = ("  --wait=<WHO>  Wait", "  --wait[=<WHO>]  Wait");
+    let found = rows(old, new);
+    assert_eq!((found[0].severity, found[0].uncertain), (Risky, true), "{found:?}");
+    let clap = with(tool(&[("", "", old)]), "", |c| c.dialect = Dialect::Clap);
+    let found = compare(&clap, &tool(&[("", "", new)])).findings;
+    assert_eq!(
+        (found[0].severity, found[0].message.as_str()),
+        (Compatible, "the value of --wait is now optional")
+    );
+}
+
+#[test]
 fn a_member_of_a_family_is_no_new_name() {
     // `--json-indent-width` was there before, so `--yaml-indent-width` does not
     // replace `--json-indent-size`.
@@ -554,6 +567,14 @@ fn a_member_of_a_family_is_no_new_name() {
     let found = rows(&old, &new);
     let kinds: Vec<_> = found.iter().map(|f| f.kind).collect();
     assert_eq!(kinds, [Kind::FlagRemoved, Kind::FlagAdded]);
+
+    // The others of the family may be gone as well.
+    let found = rows(
+        "  --try-html  Enable formatting HTML files\n  --try-yaml  Enable formatting YAML files\n",
+        "  --try-sql  Enable formatting SQL files\n",
+    );
+    let kinds: Vec<_> = found.iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::FlagRemoved, Kind::FlagRemoved, Kind::FlagAdded]);
 }
 
 #[test]
