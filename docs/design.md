@@ -49,6 +49,7 @@ example when a flag is gone from a page that has unreadable lines.
 | `diff/` | Two interfaces to a report: matching commands, flags and arguments, then judging |
 | `probe/` | Tries findings with the new version and corrects their severity |
 | `scan/` | Finds calls in files, splits them like a shell, and matches them with a report |
+| `installed.rs` | Which installed programs scripts call, and which file is the new version of each |
 | `render/` | Terminal, Markdown and JSON output. Text from programs is cleaned here |
 | `action.yml`, `action/` | The GitHub Action, a thin layer over the binary |
 

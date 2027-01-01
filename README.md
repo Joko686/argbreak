@@ -70,8 +70,30 @@ argbreak check mytool.json ./mytool --update # accept the change
 | **risky** | It still runs, but the result can differ | another default, flag is now deprecated |
 | **compatible** | Old calls keep working | new flag, new alias, more allowed values |
 
+### Before you update installed programs
+
+```sh
+argbreak installed .github scripts                  # which installed programs do they use?
+argbreak installed .github scripts --new downloads  # what would the new versions break?
+```
+
+`installed` finds the calls in your files that lead to a program on your `PATH`. Put the
+new versions into a directory, unpacked but not installed, and name it with `--new`. A
+file such as `gh_2.95.0_linux_amd64` or `gh-2.95/bin/gh` belongs to `gh`. argbreak compares
+each pair and shows the affected lines. It downloads and installs nothing, and it only
+starts programs that have a new version to compare with. `--report update.html` writes one
+page per program, `update-gh.html` for example.
+
+Files that are not self-contained, such as the start script of a Python package, need
+their environment around them: name the script inside a virtual environment with the new
+version.
+
+### Exit status
+
 The exit status is 0 when nothing reaches `--fail-on` (default `breaking`), 1 when
-something does, and 2 for errors. With `scan`, only changes that your files use count.
+something does, and 2 for errors. With `scan` and `installed`, only changes that your files
+use count. `installed` also ends with 2 if a program could not be compared and no other one
+breaks.
 
 `scan` reads shell scripts, CI workflows, Dockerfiles, Makefiles, `package.json` and code
 blocks in Markdown. It understands wrappers such as `sudo` or `xargs`, line continuations

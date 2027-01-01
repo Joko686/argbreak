@@ -12,12 +12,12 @@ use crate::report::{DoubtKind, Finding, Hit, Report, ScanReport, Severity, Side}
 
 /// SGR parameters. Colour only supports the words; none of them carries meaning
 /// on its own.
-const PLAIN: &str = "";
-const BOLD: &str = "1";
-const DIM: &str = "2";
-const RED: &str = "1;31";
-const YELLOW: &str = "1;33";
-const GREEN: &str = "32";
+pub(super) const PLAIN: &str = "";
+pub(super) const BOLD: &str = "1";
+pub(super) const DIM: &str = "2";
+pub(super) const RED: &str = "1;31";
+pub(super) const YELLOW: &str = "1;33";
+pub(super) const GREEN: &str = "32";
 
 /// Narrower terminals get lines of this width and wrap them themselves.
 const MIN_WIDTH: usize = 20;
@@ -27,7 +27,7 @@ const SOURCE_INDENT: usize = 4;
 const TAB: usize = 4;
 
 pub fn render(report: &Report, scan: Option<&ScanReport>, style: Style) -> String {
-    let mut out = Out { text: String::new(), width: style.width.max(MIN_WIDTH), color: style.color };
+    let mut out = Out::new(style);
     header(&mut out, report);
     verdict(&mut out, report, scan, style.all);
     if let Some(scan) = scan {
@@ -53,30 +53,40 @@ fn paint(color: bool, sgr: &str, text: &str) -> String {
 }
 
 /// A piece of a line that wrapping does not split unless it must.
-struct Word {
+pub(super) struct Word {
     text: String,
     sgr: &'static str,
     /// Spaces before it when it does not start a line.
-    gap: usize,
+    pub(super) gap: usize,
 }
 
-fn word(text: &str, sgr: &'static str) -> Word {
+impl Word {
+    pub(super) fn after(self, gap: usize) -> Self {
+        Self { gap, ..self }
+    }
+}
+
+pub(super) fn word(text: &str, sgr: &'static str) -> Word {
     Word { text: clean(text), sgr, gap: 1 }
 }
 
-fn words(text: &str, sgr: &'static str) -> Vec<Word> {
+pub(super) fn words(text: &str, sgr: &'static str) -> Vec<Word> {
     clean(text).split(' ').filter(|w| !w.is_empty()).map(|w| word(w, sgr)).collect()
 }
 
-struct Out {
-    text: String,
+pub(super) struct Out {
+    pub(super) text: String,
     width: usize,
     color: bool,
 }
 
 impl Out {
+    pub(super) fn new(style: Style) -> Self {
+        Self { text: String::new(), width: style.width.max(MIN_WIDTH), color: style.color }
+    }
+
     /// One blank line between blocks.
-    fn gap(&mut self) {
+    pub(super) fn gap(&mut self) {
         if !self.text.is_empty() && !self.text.ends_with("\n\n") {
             self.text.push('\n');
         }
@@ -84,7 +94,7 @@ impl Out {
 
     /// Writes `words` after `prefix`, wrapping with `hang` spaces in front of
     /// every further line. `prefix` is not wrapped, so it must be short.
-    fn put(&mut self, prefix: &[(&str, &str)], hang: usize, words: &[Word]) {
+    pub(super) fn put(&mut self, prefix: &[(&str, &str)], hang: usize, words: &[Word]) {
         let hang = hang.min(self.width / 2);
         let mut line = String::new();
         let mut used = 0;
@@ -203,7 +213,7 @@ impl Out {
         self.line(&format!("{indent}{}{marks}", " ".repeat(lead)));
     }
 
-    fn hit(&mut self, hit: &Hit) {
+    pub(super) fn hit(&mut self, hit: &Hit) {
         let place = format!("{}:{}:{}:", hit.file, hit.line, hit.column);
         // A path too long for the line breaks after a slash where possible.
         let mut head: Vec<Word> = place.split_inclusive('/').map(|part| word(part, BOLD)).collect();
@@ -264,7 +274,7 @@ fn message(finding: &Finding) -> Vec<Word> {
     words
 }
 
-fn header(out: &mut Out, report: &Report) {
+pub(super) fn header(out: &mut Out, report: &Report) {
     let mut title = vec![word(phrase::program(report), BOLD)];
     if let Some(versions) = phrase::versions(report) {
         let mut versions = words(&versions, PLAIN);
@@ -313,11 +323,7 @@ fn verdict(out: &mut Out, report: &Report, scan: Option<&ScanReport>, all: bool)
 }
 
 fn summary(out: &mut Out, scan: &ScanReport, all: bool) {
-    let lines = {
-        let mut lines: Vec<(&str, u32)> = scan.hits.iter().map(|h| (h.file.as_str(), h.line)).collect();
-        lines.dedup();
-        lines.len()
-    };
+    let lines = phrase::lines(scan);
     let mut parts =
         vec![phrase::plural(scan.files as usize, "file"), phrase::plural(scan.calls as usize, "call")];
     if lines > 0 {

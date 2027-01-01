@@ -61,8 +61,11 @@ const WRAPPERS: &[(&str, &[&str], usize)] = &[
 const KEYWORDS: &[&str] =
     &["if", "then", "else", "elif", "while", "until", "do", "!", "{", "&", "&&", "call"];
 
-/// The words of `command` from the program on, if one of `names` is called.
-pub fn find<'a>(command: &'a [Word], names: &[String]) -> Option<&'a [Word]> {
+/// Whether a program with this name is looked for.
+pub type Wanted<'a> = &'a dyn Fn(&str) -> bool;
+
+/// The words of `command` from the program on, if a wanted one is called.
+pub fn find<'a>(command: &'a [Word], wanted: Wanted<'_>) -> Option<&'a [Word]> {
     let mut rest = command;
     loop {
         let (first, tail) = rest.split_first()?;
@@ -73,16 +76,23 @@ pub fn find<'a>(command: &'a [Word], names: &[String]) -> Option<&'a [Word]> {
             continue;
         }
         let base = base_name(text);
-        if names.contains(&base) {
-            return Some(rest);
-        }
         if is_python(&base) && tail.first().is_some_and(|w| w.text() == "-m") {
-            let module = tail.get(1..)?;
-            return names.contains(&module.first()?.text()).then_some(module);
+            let module = tail.get(1..).unwrap_or_default();
+            if module.first().is_some_and(|name| wanted(&name.text())) {
+                return Some(module);
+            }
+        }
+        if wanted(&base) {
+            return Some(rest);
         }
         let (_, with_value, own) = WRAPPERS.iter().find(|(name, ..)| *name == base)?;
         rest = skip_options(tail, with_value, *own);
     }
+}
+
+/// Programs that only start another one, which is the one that matters.
+pub fn is_wrapper(name: &str) -> bool {
+    WRAPPERS.iter().any(|(wrapper, ..)| *wrapper == name)
 }
 
 /// The script inside `bash -c '...'`.
@@ -309,16 +319,16 @@ pub fn same_option(a: &Flag, b: &Flag) -> bool {
     a.takes == b.takes && a.default == b.default && a.names.iter().any(|n| b.has(n))
 }
 
-/// All calls of one of `names` in a piece of script, including those inside
+/// All calls of a wanted program in a piece of script, including those inside
 /// `bash -c '...'`.
-pub fn calls(block: &[shell::Ch], syntax: Syntax, names: &[String]) -> Vec<Command> {
+pub fn calls(block: &[shell::Ch], syntax: Syntax, wanted: Wanted<'_>) -> Vec<Command> {
     let mut found = Vec::new();
     for command in shell::commands(block, syntax) {
         if let Some(script) = inner_script(&command) {
             for inner in shell::commands(&script.chars, Syntax::Posix) {
-                found.extend(find(&inner, names).map(<[Word]>::to_vec));
+                found.extend(find(&inner, wanted).map(<[Word]>::to_vec));
             }
-        } else if let Some(words) = find(&command, names) {
+        } else if let Some(words) = find(&command, wanted) {
             found.push(words.to_vec());
         }
     }
@@ -333,7 +343,7 @@ mod tests {
 
     fn found(text: &str) -> Vec<String> {
         let block = shell::positioned(text);
-        let calls = calls(&block, Syntax::Posix, &["tool".to_owned()]);
+        let calls = calls(&block, Syntax::Posix, &|name| name == "tool");
         calls.iter().map(|c| c.iter().map(Word::text).collect::<Vec<_>>().join(" ")).collect()
     }
 
@@ -398,7 +408,7 @@ mod tests {
 
     fn follow(text: &str) -> (String, Vec<String>, usize, bool) {
         let block = shell::positioned(text);
-        let calls = calls(&block, Syntax::Posix, &["tool".to_owned()]);
+        let calls = calls(&block, Syntax::Posix, &|name| name == "tool");
         let call = read(&calls[0], &tool()).unwrap();
         let show = |u: &Use<'_>| match &u.value {
             Some(v) => format!("{}={}", u.name, v.text),
