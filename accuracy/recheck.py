@@ -1,6 +1,6 @@
 """Checks the findings of argbreak without using its judgement.
 
-recheck.py PROGRAM PREFIX   asks the new PROGRAM about every option that the old
+recheck.py NEW PREFIX OLD    asks the NEW program about every option that the old
                             version lists, whether argbreak reported it or not
 recheck.py --pages PROGRAM SNAPSHOT DIR    saves every help page as it is printed
 recheck.py --table DIR      one row per program in DIR, as Markdown
@@ -62,24 +62,24 @@ def ask(flag, order, program, path):
         for shown in (name, given, name.lstrip("-")):
             if " ".join(refusal.replace(UNKNOWN, shown).split()) in joined:
                 return f"{name}: {refusal.replace(UNKNOWN, shown)[:150]}", ""
-        if name[1] != "-" and "unknown shorthand flag" in joined:
+        if name[1] != "-" and "unknown shorthand flag" in joined and start(program, [*path, name])[0] != 0:
             return f"{name}: unknown shorthand flag", ""
         whole = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
         line = next((" ".join(l.split()) for l in text.splitlines() if whole.search(l)), "")
         if code == failure and REFUSALS.search(line):
             return f"{name}: {line[:150]}", ""
-        said = said or f"{name} [exit {code}] {line[:150]}"
+        said = said or f"{name} [exit {code}] {(line or joined)[:150]}"
     return None, said
 
 
-def check(program, prefix):
+def check(program, prefix, before):
     old, new = (json.loads(Path(f"{prefix}.{side}.json").read_text()) for side in ("old", "new"))
     report = json.loads(Path(f"{prefix}.probe.json").read_text())
     reported = {}
     for finding in report["findings"]:
         if finding["severity"] != "compatible":
             reported.setdefault((finding["command"], finding["subject"]), finding)
-    gone = {f["command"] for f in report["findings"] if f["kind"].startswith("command-")}
+    gone = {f["command"] for f in report["findings"] if f["kind"] in ("command-removed", "command-renamed")}
 
     def command(item):
         path, page = item
@@ -109,8 +109,10 @@ def check(program, prefix):
         lines = [line for part in pool.map(command, sorted(old["commands"].items())) for line in part]
     for finding in report["findings"]:
         if finding["kind"] == "arg-required":
-            code, text = start(program, finding["command"].split())
-            lines.append(f"argument  {finding['command']} without one [exit {code}] {' '.join(text.split())[:150]}")
+            for side, asked in (("old", before), ("new", program)):
+                code, text = start(asked, finding["command"].split())
+                text = " ".join(text.split())[:150]
+                lines.append(f"argument  {finding['command']} without one, {side} [exit {code}] {text}")
     print(f"{sum(line == '' for line in lines)} options without a finding are accepted")
     print("\n".join(line for line in lines if line))
 
@@ -143,4 +145,4 @@ if sys.argv[1] == "--table":
 elif sys.argv[1] == "--pages":
     pages(*sys.argv[2:])
 else:
-    check(sys.argv[1], sys.argv[2])
+    check(*sys.argv[1:])

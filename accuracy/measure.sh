@@ -34,7 +34,7 @@ compare() { # program old new
   "$argbreak" "$to.old.json" "$to.new.json" --fail-on never --json >"$to.help.json"
   "$argbreak" "$to.old.json" "$new" --new-version "$3" --probe --fail-on never --json >"$to.probe.json"
   "$argbreak" "$to.old.json" "$new" --new-version "$3" --probe --fail-on never --all >"$to.txt"
-  python3 recheck.py "$new" "$to" >"$to.recheck.txt"
+  python3 recheck.py "$new" "$to" "$old" >"$to.recheck.txt"
   python3 recheck.py --pages "$old" "$to.old.json" "$to.old.pages"
   python3 recheck.py --pages "$new" "$to.new.json" "$to.new.pages"
 }
