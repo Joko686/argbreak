@@ -57,7 +57,8 @@ fn name(first: &str, words: &[String]) -> String {
     own
 }
 
-fn stem(path: &str) -> String {
+/// File name without directory and program ending.
+pub fn stem(path: &str) -> String {
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let lower = file.to_ascii_lowercase();
     for ending in [".exe", ".cmd", ".bat", ".com", ".py", ".js", ".mjs", ".rb", ".pl", ".sh", ".jar"] {
@@ -98,18 +99,37 @@ fn find(program: &str) -> Option<PathBuf> {
     if program.contains(['/', '\\']) || path.is_absolute() {
         return with_extension(path).and_then(|p| std::path::absolute(p).ok());
     }
-    let dirs = env::var_os("PATH")?;
-    let on_path = env::split_paths(&dirs).find_map(|dir| with_extension(&dir.join(program)));
     // A bare file name in the current directory, as in `argbreak old.exe new.exe`.
-    on_path.or_else(|| with_extension(path)).and_then(|p| std::path::absolute(p).ok())
+    on_path(program).or_else(|| with_extension(path)).and_then(|p| std::path::absolute(p).ok())
 }
+
+/// The installed program that a script gets when it says `name`.
+pub fn on_path(name: &str) -> Option<PathBuf> {
+    let dirs = env::var_os("PATH")?;
+    env::split_paths(&dirs).find_map(|dir| with_extension(&dir.join(name)))
+}
+
+/// Whether this file is a program that can be started.
+#[cfg(windows)]
+pub fn is_program(path: &Path) -> bool {
+    let ending = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    ending.is_some_and(|e| ENDINGS.contains(&e.as_str())) && path.is_file()
+}
+
+#[cfg(not(windows))]
+pub fn is_program(path: &Path) -> bool {
+    with_extension(path).is_some()
+}
+
+#[cfg(windows)]
+const ENDINGS: [&str; 4] = ["exe", "cmd", "bat", "com"];
 
 #[cfg(windows)]
 fn with_extension(path: &Path) -> Option<PathBuf> {
     if path.extension().is_some() && path.is_file() {
         return Some(path.to_owned());
     }
-    ["exe", "cmd", "bat", "com"].iter().find_map(|ending| {
+    ENDINGS.iter().find_map(|ending| {
         let mut full = path.as_os_str().to_owned();
         full.push(".");
         full.push(ending);
