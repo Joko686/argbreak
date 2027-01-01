@@ -1,0 +1,47 @@
+# Compares real releases, to see how often argbreak is right. It is not part of CI,
+# because it needs downloads from many places.
+name: Real updates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [accuracy/**, .github/workflows/accuracy.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+      - run: accuracy/measure.sh target/release/argbreak results | tee -a "$GITHUB_STEP_SUMMARY"
+      # Programs that the runner already has, before an update.
+      - name: Check installed programs
+        run: |
+          mkdir -p new
+          curl -sSfL -o gh.tar.gz https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz
+          curl -sSfL -o new/yq_linux_amd64 https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+          sha256sum -c <<'SUMS'
+          09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  gh.tar.gz
+          6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  new/yq_linux_amd64
+          SUMS
+          tar -xzf gh.tar.gz -C new
+          chmod +x new/yq_linux_amd64
+          # Helm 4 breaks the script, so anything but 1 is wrong.
+          code=0
+          target/release/argbreak installed accuracy/scripts --new new --new results/programs/helm-4.3.3 \
+            --probe --report results/update.html > results/installed.txt || code=$?
+          cat results/installed.txt
+          test "$code" = 1
+      - if: always()
+        run: rm -rf results/programs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results
