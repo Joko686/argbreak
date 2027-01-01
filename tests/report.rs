@@ -413,3 +413,27 @@ fn a_report_does_not_overwrite_an_input() {
         has(&dir.read("report.md"), &["with 1 call."]);
     }
 }
+
+#[test]
+fn a_report_shows_what_the_program_answered_to_probe() {
+    let old = "Usage: fakecli [options]\n\nOptions:\n  --gone    Removed\n  --hidden  Kept quiet\n";
+    let new = "Usage: fakecli [options]\n\nOptions:\n  --yes  Do not ask\n";
+    let old = Pages::new(&[("root", old)]);
+    // The new program still reads one of the two options that its help dropped.
+    let new = Pages::new(&[("root", new), ("parser", "strict\n--hidden\n--yes")]);
+    let dir = Dir::new("probe");
+    let (old, new) = (old.command(), new.command());
+    let out = dir.run(&[&old, &new, "--probe", "--report", "r.md"]);
+    assert_eq!(out.status.code(), Some(1));
+    has(
+        &dir.read("r.md"),
+        &[
+            "`--hidden` is no longer listed, but still accepted",
+            "accepted: the new version still reads the old spelling",
+            "rejected: the new version stops or no longer knows it",
+            "unknown option",
+            "fakecli --help --gone",
+            "fakecli --help --hidden",
+        ],
+    );
+}
