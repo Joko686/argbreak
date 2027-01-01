@@ -1,0 +1,25 @@
+name: README
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs the marked commands of the README with the program of this commit.
+  readme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked
+      - uses: Joko686/redtape@c058a4131524e38903dfe49c37a5512616f2143a # v0.1.0
+        with:
+          path: target/debug

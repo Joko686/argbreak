@@ -49,6 +49,25 @@ argbreak old/gh new/gh --probe               # does it still accept what seems g
 argbreak scan old/gh new/gh . --report gh.html  # a page to attach to an issue
 ```
 
+A comparison looks like this, here with two small snapshots of a made-up program `gizmo`:
+
+<!-- redtape files=tests/action exit=1 -->
+```console
+$ argbreak old.json new.json
+gizmo
+
+BREAKING  2
+  gizmo deploy  --confirm was renamed to --yes
+                --wait now needs a value and takes the next word as such
+
+RISKY  1
+  gizmo deploy  the default of --region changed from eu to us
+
+1 compatible change hidden, show it with --all
+
+suggested bump  major
+```
+
 `--report FILE` writes one document about the comparison in addition to the normal
 output, as HTML or Markdown by the ending of the file: each breaking and risky change
 with the affected script lines, the old and the new help entry as argbreak read them,
