@@ -13,6 +13,7 @@ a person to look at.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 UNKNOWN = "--recheck-made-this-up"
+# Some parsers say it in other words when they know an option of a similar name.
+REFUSALS = re.compile("unknown|unrecogni[sz]ed|unexpected|not expected|no such|not valid in this context", re.I)
 
 
 def start(program, words):
@@ -39,27 +42,34 @@ def form(program, path):
         code, text = start(program, path + [UNKNOWN if w == "{}" else w for w in words])
         refusal = next((line.strip() for line in text.splitlines() if UNKNOWN in line), None)
         if code not in (0, None) and refusal:
-            return words, refusal
+            return words, refusal, code
     return None
 
 
-def refused(flag, order, program, path):
-    """The message, if the program no longer knows one of the spellings."""
-    words, refusal = order
+def ask(flag, order, program, path):
+    """The refusal, if the program no longer knows one of the spellings, and else
+    what it says about the option."""
+    words, refusal, failure = order
+    said = ""
     for name in flag["names"]:
         given = name
         if flag.get("takes") == "value":
             value = (flag.get("choices") or ["1"])[0]
             given = f"{name}={value}" if name.startswith("--") else name + value
-        text = start(program, path + [given if w == "{}" else w for w in words])[1]
-        text = " ".join(text.split())
+        code, text = start(program, path + [given if w == "{}" else w for w in words])
+        joined = " ".join(text.split())
         # Parsers quote the option with or without its value and its dashes.
         for shown in (name, given, name.lstrip("-")):
-            if " ".join(refusal.replace(UNKNOWN, shown).split()) in text:
-                return f"{name}: {refusal.replace(UNKNOWN, shown)[:150]}"
-        if name[1] != "-" and "unknown shorthand flag" in text:
-            return f"{name}: unknown shorthand flag"
-    return None
+            if " ".join(refusal.replace(UNKNOWN, shown).split()) in joined:
+                return f"{name}: {refusal.replace(UNKNOWN, shown)[:150]}", ""
+        if name[1] != "-" and "unknown shorthand flag" in joined:
+            return f"{name}: unknown shorthand flag", ""
+        whole = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
+        line = next((" ".join(l.split()) for l in text.splitlines() if whole.search(l)), "")
+        if code == failure and REFUSALS.search(line):
+            return f"{name}: {line[:150]}", ""
+        said = said or f"{name} [exit {code}] {line[:150]}"
+    return None, said
 
 
 def check(program, prefix):
@@ -81,14 +91,14 @@ def check(program, prefix):
             return [f"no answer {path or '(top)'}: {len(page.get('flags', []))} options"]
         lines = []
         for flag in page.get("flags", []):
-            message = refused(flag, order, program, words)
+            message, said = ask(flag, order, program, words)
             names = [(c, n) for n in flag["names"] for c in (path, "")]
             found = next((reported[key] for key in names if key in reported), None)
             what = f"{path} {'/'.join(flag['names'])}"
             if message and not (found and found["severity"] == "breaking"):
                 lines.append(f"MISSED    {what}: {message}")
             elif not message and found and found["severity"] == "breaking":
-                lines.append(f"FALSE     {what}: still known, but: {found['message']}")
+                lines.append(f"FALSE     {what}: {said}, but: {found['message']}")
             elif found:
                 lines.append(f"agreed    {what}: {found['severity']}, {message or 'still known'}")
             else:
@@ -97,6 +107,10 @@ def check(program, prefix):
 
     with ThreadPoolExecutor(8) as pool:
         lines = [line for part in pool.map(command, sorted(old["commands"].items())) for line in part]
+    for finding in report["findings"]:
+        if finding["kind"] == "arg-required":
+            code, text = start(program, finding["command"].split())
+            lines.append(f"argument  {finding['command']} without one [exit {code}] {' '.join(text.split())[:150]}")
     print(f"{sum(line == '' for line in lines)} options without a finding are accepted")
     print("\n".join(line for line in lines if line))
 
