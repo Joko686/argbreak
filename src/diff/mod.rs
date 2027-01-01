@@ -38,11 +38,20 @@ pub fn compare(old: &Interface, new: &Interface) -> Report {
             }
         }
     }
-    let mut findings = collapse(findings, old);
-    findings.sort_by(|a, b| key(a).cmp(&key(b)));
-    findings.dedup();
-    let semver = semver::judge(&findings, old.version.as_deref(), new.version.as_deref());
-    Report { schema: SCHEMA, old: side(old), new: side(new), findings, semver }
+    let semver = semver::judge(&[], None, None);
+    let findings = collapse(findings, old);
+    let mut report = Report { schema: SCHEMA, old: side(old), new: side(new), findings, semver };
+    settle(&mut report);
+    report
+}
+
+/// Sorts the findings and derives what depends on them. Needed again after a
+/// finding was changed.
+pub fn settle(report: &mut Report) {
+    report.findings.sort_by(|a, b| key(a).cmp(&key(b)));
+    report.findings.dedup();
+    let (old, new) = (report.old.version.as_deref(), report.new.version.as_deref());
+    report.semver = semver::judge(&report.findings, old, new);
 }
 
 fn key(f: &Finding) -> (Severity, &str, &str, Kind, &str) {

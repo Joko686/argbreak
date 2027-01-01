@@ -16,6 +16,7 @@ pub mod crawl;
 pub mod diff;
 pub mod model;
 pub mod parse;
+pub mod probe;
 pub mod render;
 pub mod report;
 pub mod run;
