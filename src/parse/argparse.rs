@@ -33,7 +33,15 @@ impl HelpParser for Argparse {
         let lines: Vec<&Line> = help.lines.iter().collect();
         // Braces followed by `...` mark subcommands.
         let usage = usage_block(&lines);
-        read_with(help, context, without_dots, |page, sections| positionals(page, sections, &usage))
+        let mut page =
+            read_with(help, context, without_dots, |page, sections| positionals(page, sections, &usage));
+        // A list with one value looks like a placeholder elsewhere, but
+        // argparse puts nothing else in braces.
+        for flag in page.flags.iter_mut().filter(|f| f.choices.is_empty()) {
+            let only = flag.value_name.iter().filter(|name| usage.contains(&format!("{{{name}}}")));
+            flag.choices = only.cloned().collect();
+        }
+        page
     }
 }
 

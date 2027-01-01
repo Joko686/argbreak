@@ -280,6 +280,16 @@ fn argparse_every_kind_of_flag() {
 }
 
 #[test]
+fn argparse_a_single_choice_is_a_choice() {
+    let help = "usage: tool [-h] [--style {red}] [--out FILE]\n\noptions:\n  \
+                -h, --help     show this help message and exit\n  --style {red}  Look\n  --out FILE     Where\n";
+    let page = page(help, &[]);
+    let choices = |name: &str| page.flags.iter().find(|f| f.has(name)).unwrap().choices.clone();
+    assert_eq!(choices("--style"), ["red"]);
+    assert!(choices("--out").is_empty());
+}
+
+#[test]
 fn argparse_named_subcommands_with_aliases() {
     let raw = "usage: gizmo [-h] COMMAND ...\n\npositional arguments:\n  COMMAND\n    \
                init (new)  create a project, with a text that is\n                \

@@ -10,6 +10,8 @@ version can contain breaking changes.
 - Fixed: clap shows the current value of environment variables in its help, as in
   `[env: TOKEN=...]`. These values are no longer stored in snapshots or shown. Check
   snapshots made with 0.1.0 if your program reads secrets from the environment
+- Fixed: an argparse option with a single allowed value, as in `--style {red}`, was read as
+  one that takes any value, so values that were removed went unnoticed
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained
   HTML page or as Markdown, to open, attach or send
