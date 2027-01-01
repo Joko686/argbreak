@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use argbreak::model::{Command, Dialect, Interface};
 use argbreak::parse::text::HelpText;
 use argbreak::parse::{self, Context};
+use argbreak::progress::Phase;
 use argbreak::report::{Bump, Finding, Kind, Report, SCHEMA, ScanReport, Semver, Severity, Side};
 use argbreak::scan::scan;
 
@@ -106,7 +107,8 @@ impl Drop for Dir {
 
 fn run(files: &[(&str, &str)]) -> ScanReport {
     let dir = Dir::new(files);
-    scan(&interface(OLD), &interface(NEW), &report(), std::slice::from_ref(&dir.0), None).unwrap()
+    scan(&interface(OLD), &interface(NEW), &report(), std::slice::from_ref(&dir.0), None, &Phase::default())
+        .unwrap()
 }
 
 /// The findings for one line of shell, with the affected word.
@@ -212,5 +214,5 @@ fn every_kind_of_file_is_searched_in_a_stable_order() {
 #[test]
 fn missing_paths_are_an_error() {
     let missing = [PathBuf::from("does/not/exist")];
-    assert!(scan(&interface(OLD), &interface(NEW), &report(), &missing, None).is_err());
+    assert!(scan(&interface(OLD), &interface(NEW), &report(), &missing, None, &Phase::default()).is_err());
 }

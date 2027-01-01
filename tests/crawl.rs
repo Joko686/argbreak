@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use argbreak::crawl::{self, Ask, Crawl, Error, Options};
 use argbreak::model::Status;
+use argbreak::progress::Phase;
 use argbreak::run::Limits;
 use argbreak::target::Target;
 use common::Pages;
@@ -21,7 +22,7 @@ fn options() -> Options {
 }
 
 fn crawl_with(pages: &Pages, options: &Options) -> Result<Crawl, Error> {
-    crawl::crawl(&Target::parse(&pages.command()).unwrap(), options)
+    crawl::crawl(&Target::parse(&pages.command()).unwrap(), options, &Phase::default())
 }
 
 #[test]

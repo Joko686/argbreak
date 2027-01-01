@@ -11,24 +11,33 @@ mod shell;
 use std::path::{Path, PathBuf};
 
 use crate::model::{Flag, Interface};
+use crate::progress::Phase;
 use crate::report::{Finding, Hit, Kind, Report, ScanReport, Severity, Unresolved};
 use call::{Call, Use};
 use shell::Word;
 
 /// Searches `paths` for calls that worked with `old` and are affected by
 /// `report`. `name` is what scripts call the program, if it differs from the
-/// name of the compared files.
+/// name of the compared files. `progress` is the phase that counts files.
 pub fn scan(
     old: &Interface,
     new: &Interface,
     report: &Report,
     paths: &[PathBuf],
     name: Option<&str>,
+    progress: &Phase,
 ) -> Result<ScanReport, String> {
     let names = names(old, new, name);
     let mut found = ScanReport::default();
-    for path in files::collect(paths)? {
-        let Some(text) = files::read(&path) else { continue };
+    let files = files::collect(paths)?;
+    progress.found(files.len(), format_args!("files to search: {}", files.len()));
+    for path in files {
+        // The name alone, so that no line shows where the project lies.
+        let short = path.file_name().unwrap_or_default().to_string_lossy();
+        let Some(text) = files::read(&path) else {
+            progress.advance(format_args!("skipped {short}"));
+            continue;
+        };
         found.files += 1;
         let scan = Scan { old, new, report, lines: text.lines().collect(), file: shown(&path) };
         for block in files::blocks(&path, &text) {
@@ -39,6 +48,7 @@ pub fn scan(
                 }
             }
         }
+        progress.advance(format_args!("searched {short}"));
     }
     found.hits.sort_by(|a, b| {
         let key = |h: &Hit| (h.file.clone(), h.line, h.column, h.finding.severity, h.finding.kind);

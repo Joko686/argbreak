@@ -22,6 +22,7 @@ use std::thread;
 use crate::crawl::{Ask, Options};
 use crate::model::{Flag, Interface, Takes};
 use crate::parse::is_command_name;
+use crate::progress::Phase;
 use crate::report::{Answer, Finding, Kind, Probe, Report, ScanReport, Severity};
 use crate::target::Target;
 use ask::{Asker, Question, Runner, is_long, not_tried};
@@ -77,12 +78,14 @@ const COMMANDS: &[&str] = &["cmd", "command", "eval", "exec", "execute", "run", 
 
 /// Asks the new version about every finding that can be tried and writes the
 /// answers into the report. With a scan, only what the scripts use is tried.
+/// `progress` is the phase that counts questions.
 pub fn probe(
     target: &Target,
     options: &Options,
     (old, new): (&Interface, &Interface),
     report: &mut Report,
     scan: Option<&mut ScanReport>,
+    progress: &Phase,
 ) -> Result<(), String> {
     let wanted = |f: &&Finding| {
         f.severity != Severity::Compatible
@@ -93,9 +96,12 @@ pub fn probe(
     let answers = match &options.ask {
         Ask::Flag(help) => {
             let runner = Runner::new(target, help, options)?;
-            ask_all(&runner, new, options.jobs, &plans)
+            let questions = plans.iter().flatten().filter(|s| matches!(s, Step::Ask(..))).count();
+            progress.found(questions, format_args!("questions to ask: {questions}"));
+            ask_all(&runner, new, options.jobs, &plans, progress)
         }
         Ask::Command => {
+            progress.found(0, "nothing can be asked");
             let why = "only a help flag makes it safe, and the help was read with `help`";
             plans.iter().map(|p| p.iter().map(|_| not_tried(why)).collect()).collect()
         }
@@ -251,7 +257,13 @@ fn is_value(value: &str) -> bool {
 
 /// Asks everything, one thread per command, and returns the answers in the
 /// order of `plans`.
-fn ask_all(runner: &Runner<'_>, new: &Interface, jobs: usize, plans: &[Vec<Step>]) -> Vec<Vec<Probe>> {
+fn ask_all(
+    runner: &Runner<'_>,
+    new: &Interface,
+    jobs: usize,
+    plans: &[Vec<Step>],
+    progress: &Phase,
+) -> Vec<Vec<Probe>> {
     let mut groups: BTreeMap<&str, Vec<(usize, usize, &Question)>> = BTreeMap::new();
     let mut answers: Vec<Vec<Option<Probe>>> = Vec::new();
     for (at, plan) in plans.iter().enumerate() {
@@ -280,6 +292,8 @@ fn ask_all(runner: &Runner<'_>, new: &Interface, jobs: usize, plans: &[Vec<Step>
                             Ok(asker) => asker.ask(question),
                             Err(why) => not_tried(why.clone()),
                         };
+                        let asked = format!("{} {path}", new.name);
+                        progress.advance(format_args!("asked about {}", asked.trim_end()));
                         if let Ok(mut answers) = answers.lock()
                             && let Some(slot) = answers.get_mut(*at).and_then(|a| a.get_mut(*step))
                         {

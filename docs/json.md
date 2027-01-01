@@ -1,0 +1,167 @@
+# Driving argbreak from a program
+
+`--json` (short for `--format json`) prints the result on standard output.
+`--progress json` reports on standard error how far the run is. Both work with
+`diff`, the short form `argbreak OLD NEW`, `scan` and `check`. `snapshot` takes
+`--progress` and always writes JSON.
+
+## The result
+
+One object, as [`src/report.rs`](../src/report.rs) defines it. Fields marked
+"optional" are left out when they have no value.
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | Version of this format, `1`. It is raised on incompatible changes |
+| `old`, `new` | The two versions that were compared |
+| `findings` | What changed, sorted by severity, then command, then subject |
+| `semver` | `suggested` is `patch`, `minor` or `major`. `actual` (optional) is the step between the two version numbers |
+| `scan` | Only with `scan`: the script lines that are affected |
+
+`old` and `new`: `name`, `version` (optional), `commands`, `flags`, `lines`
+(`total` help lines and `uncertain` ones) and `doubts` (optional): what could not
+be read, each with `command` and `kind`. The kind `unread` has a `reason`, the
+kind `line` has `line`, `text` and `reason`.
+
+A finding:
+
+| Field | Meaning |
+| --- | --- |
+| `severity` | `breaking`, `risky` or `compatible` |
+| `kind` | What happened, such as `flag-removed` or `default-changed` |
+| `command` | Command path, `""` for the program itself |
+| `subject` | The flag, argument or command, as a script would type it |
+| `message` | One sentence for people |
+| `before`, `after`, `replacement` | Optional. The old and new form, and what to use instead |
+| `uncertain` | Optional, `true` if unread help text may explain the finding away |
+| `probe` | Optional, only with `--probe` |
+
+`probe`: `answer` is `accepted`, `rejected`, `unclear` or `not-tried`. `command`
+(optional) is the command line that gave the answer, `detail` (optional) what the
+program said or why it was not asked.
+
+`scan`: `files` searched, `calls` of the program, `hits` and `unresolved`. A hit
+has `file`, `line`, `column` and `width` (in characters, the column starts at 1),
+`text` (the line) and `finding`. An unresolved call has `file`, `line`, `text` and
+`reason`.
+
+An example from the program the tests use, `examples/fakecli.rs` under the name
+`gizmo`, where `--force` is gone in 1.5.0 and a script still uses it:
+
+```json
+{
+  "schema": 1,
+  "old": { "name": "gizmo", "version": "1.4.0", "commands": 1, "flags": 2,
+           "lines": { "total": 5, "uncertain": 0 } },
+  "new": { "name": "gizmo", "version": "1.5.0", "commands": 1, "flags": 1,
+           "lines": { "total": 4, "uncertain": 0 } },
+  "findings": [
+    {
+      "severity": "breaking",
+      "kind": "flag-removed",
+      "command": "",
+      "subject": "--force",
+      "message": "--force was removed",
+      "before": "--force",
+      "probe": {
+        "answer": "rejected",
+        "command": "gizmo --help --force",
+        "detail": "error: unknown option '--force'"
+      }
+    }
+  ],
+  "semver": { "suggested": "major", "actual": "minor" },
+  "scan": {
+    "files": 1,
+    "calls": 1,
+    "hits": [
+      {
+        "file": "scripts/deploy.sh",
+        "line": 2,
+        "column": 7,
+        "width": 7,
+        "text": "gizmo --force --out dist",
+        "finding": {
+          "severity": "breaking",
+          "kind": "flag-removed",
+          "command": "",
+          "subject": "--force",
+          "message": "--force was removed",
+          "before": "--force",
+          "probe": {
+            "answer": "rejected",
+            "command": "gizmo --help --force",
+            "detail": "error: unknown option '--force'"
+          }
+        }
+      }
+    ],
+    "unresolved": []
+  }
+}
+```
+
+## Progress
+
+With `--progress json`, each progress line is one object with exactly these
+fields:
+
+| Field | Meaning |
+| --- | --- |
+| `event` | `started`, `step` or `finished` |
+| `name` | `compare` for the whole run, otherwise a phase |
+| `done` | Things done in this phase. It never falls and never exceeds `total` |
+| `total` | Things to do, or `null` while that is not known |
+| `message` | For display only. Its wording can change |
+
+`compare` is the whole run, also for `snapshot` and `check`. Its `started` is the
+first line and its `finished` the last one, written just before the result. It
+counts phases.
+
+| Phase | Counts | Notes |
+| --- | --- | --- |
+| `read-old`, `read-new` | help pages | Both run at once, so their lines mix. `total` is the number of pages known so far and can grow. A snapshot file is one step |
+| `scan` | files | |
+| `probe` | questions | Only with `--probe`. `total` can be `0` |
+
+`snapshot` has `read-new` alone, `check` has `read-old`, `read-new` and with
+`--probe` also `probe`.
+
+A phase writes at most about ten `step` lines a second. Its last state is always
+written. A run or phase that fails has no `finished`.
+
+Standard error also carries plain text: `argbreak: warning: ...`, and on failure
+one line `argbreak: ...`. A mistake in the command line itself is explained in
+several lines. Treat every line that does not start with `{` as text.
+
+The lines of the run above:
+
+```json
+{"event":"started","name":"compare","done":0,"total":4,"message":"started"}
+{"event":"started","name":"read-old","done":0,"total":1,"message":"started"}
+{"event":"started","name":"read-new","done":0,"total":1,"message":"started"}
+{"event":"step","name":"read-new","done":1,"total":1,"message":"read the help of gizmo"}
+{"event":"finished","name":"read-new","done":1,"total":1,"message":"finished"}
+{"event":"step","name":"read-old","done":1,"total":1,"message":"read the help of gizmo"}
+{"event":"finished","name":"read-old","done":1,"total":1,"message":"finished"}
+{"event":"started","name":"scan","done":0,"total":null,"message":"started"}
+{"event":"step","name":"scan","done":0,"total":1,"message":"files to search: 1"}
+{"event":"step","name":"scan","done":1,"total":1,"message":"searched deploy.sh"}
+{"event":"finished","name":"scan","done":1,"total":1,"message":"finished"}
+{"event":"started","name":"probe","done":0,"total":null,"message":"started"}
+{"event":"step","name":"probe","done":0,"total":1,"message":"questions to ask: 1"}
+{"event":"step","name":"probe","done":1,"total":1,"message":"asked about gizmo"}
+{"event":"finished","name":"probe","done":1,"total":1,"message":"finished"}
+{"event":"finished","name":"compare","done":4,"total":4,"message":"finished"}
+```
+
+Read standard error while the program runs, or it can stall on a full pipe.
+Closing the pipe is fine: argbreak carries on without the lines.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Nothing at or above `--fail-on`. `snapshot` and `check --update` succeeded |
+| 1 | Findings at or above `--fail-on`. The result is complete |
+| 2 | Error. No result |

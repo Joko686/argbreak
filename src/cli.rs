@@ -12,6 +12,7 @@ use crate::crawl::{self, Ask};
 use crate::model::Interface;
 use crate::parse::text::HelpText;
 use crate::parse::{self, Context};
+use crate::progress::{Phase, Progress};
 use crate::render::{self, Style};
 use crate::report::{Report, ScanReport, Severity};
 use crate::run::Limits;
@@ -210,6 +211,14 @@ struct CrawlArgs {
     /// Run the program in this directory instead of an empty temporary one
     #[arg(long, value_name = "DIR")]
     workdir: Option<PathBuf>,
+    /// Report progress on standard error, one JSON object per line
+    #[arg(long, value_enum, value_name = "FORMAT")]
+    progress: Option<ProgressFormat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ProgressFormat {
+    Json,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -263,6 +272,15 @@ pub fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> Result<ExitCode, String> {
+    let progress = match &command {
+        Command::Diff(args) => Some(&args.crawl),
+        Command::Scan(args) => Some(&args.crawl),
+        Command::Snapshot(args) => Some(&args.crawl),
+        Command::Check(args) => Some(&args.crawl),
+        Command::Parse(_) => None,
+    }
+    .and_then(|args| args.progress)
+    .map_or_else(Progress::default, |ProgressFormat::Json| Progress::json());
     if let Some((wanted, source)) = match &command {
         Command::Diff(args) => Some((&args.probe, &args.new)),
         Command::Scan(args) => Some((&args.probe, &args.new)),
@@ -275,38 +293,58 @@ fn run(command: Command) -> Result<ExitCode, String> {
     }
     match command {
         Command::Diff(args) => {
-            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
+            let whole = progress.phase("compare", Some(2 + u64::from(args.probe.probe)));
+            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl, progress)?;
             let mut report = diff::compare(&old, &new);
-            probe(&args.probe, &args.new, &args.crawl, (&old, &new), &mut report, None)?;
-            finish(&report, None, &args.output)
+            let tools = (&old, &new);
+            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, None, progress)?;
+            finish(&report, None, &args.output, whole)
         }
         Command::Scan(args) => {
-            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
+            let whole = progress.phase("compare", Some(3 + u64::from(args.probe.probe)));
+            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl, progress)?;
             let mut report = diff::compare(&old, &new);
-            let mut found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
+            let phase = progress.phase("scan", None);
+            let name = args.name.as_deref();
+            let mut found = scan::scan(&old, &new, &report, &args.paths, name, &phase)?;
+            phase.finish();
             let tools = (&old, &new);
-            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, Some(&mut found))?;
-            finish(&report, Some(&found), &args.output)
+            let scanned = Some(&mut found);
+            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, scanned, progress)?;
+            finish(&report, Some(&found), &args.output, whole)
         }
         Command::Snapshot(args) => {
-            let mut interface = read(&args.program, &args.crawl)?;
+            let whole = progress.phase("compare", Some(1));
+            let mut interface = read(&args.program, &args.crawl, progress.phase("read-new", Some(1)))?;
             state_version(&mut interface, args.release.as_deref());
             match &args.output {
-                Some(path) => snapshot::save(path, &interface)?,
-                None => print(&snapshot::to_json(&interface)?)?,
+                Some(path) => {
+                    snapshot::save(path, &interface)?;
+                    whole.finish();
+                }
+                None => {
+                    let text = snapshot::to_json(&interface)?;
+                    whole.finish();
+                    print(&text)?;
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
         Command::Check(args) => {
+            let whole = progress.phase("compare", Some(2 + u64::from(args.probe.probe)));
+            let phase = progress.phase("read-old", Some(1));
             let old = snapshot::load(&args.snapshot)?;
-            let mut new = read(&args.program, &args.crawl)?;
+            phase.advance("read the snapshot");
+            phase.finish();
+            let mut new = read(&args.program, &args.crawl, progress.phase("read-new", Some(1)))?;
             state_version(&mut new, args.release.as_deref());
             let mut report = diff::compare(&old, &new);
-            probe(&args.probe, &args.program, &args.crawl, (&old, &new), &mut report, None)?;
+            let tools = (&old, &new);
+            probe(&args.probe, &args.program, &args.crawl, tools, &mut report, None, progress)?;
             if args.update {
                 snapshot::save(&args.snapshot, &new)?;
             }
-            let code = finish(&report, None, &args.output)?;
+            let code = finish(&report, None, &args.output, whole)?;
             Ok(if args.update { ExitCode::SUCCESS } else { code })
         }
         Command::Parse(args) => {
@@ -335,10 +373,13 @@ fn both(
     new: &str,
     versions: &VersionArgs,
     args: &CrawlArgs,
+    progress: Progress,
 ) -> Result<(Interface, Interface), String> {
+    let old_phase = progress.phase("read-old", Some(1));
+    let new_phase = progress.phase("read-new", Some(1));
     let (mut old, mut new) = std::thread::scope(|scope| {
-        let old = scope.spawn(|| read(old, args));
-        let new = read(new, args);
+        let old = scope.spawn(|| read(old, args, old_phase));
+        let new = read(new, args, new_phase);
         let old = old.join().map_err(|_| "reading the old version failed".to_owned())?;
         Ok::<_, String>((old?, new?))
     })?;
@@ -358,11 +399,16 @@ fn is_snapshot(source: &str) -> bool {
 }
 
 /// Loads a snapshot file, or runs a program.
-fn read(source: &str, args: &CrawlArgs) -> Result<Interface, String> {
+fn read(source: &str, args: &CrawlArgs, phase: Phase) -> Result<Interface, String> {
     if is_snapshot(source) {
-        return snapshot::load(Path::new(source));
+        let loaded = snapshot::load(Path::new(source))?;
+        phase.advance("read the snapshot");
+        phase.finish();
+        return Ok(loaded);
     }
-    let crawled = crawl::crawl(&Target::parse(source)?, &options(args)?).map_err(|e| e.to_string())?;
+    let target = Target::parse(source)?;
+    let crawled = crawl::crawl(&target, &options(args)?, &phase).map_err(|e| e.to_string())?;
+    phase.finish();
     for warning in &crawled.warnings {
         let _ = writeln!(io::stderr(), "argbreak: warning: {warning}");
     }
@@ -377,9 +423,12 @@ fn probe(
     tools: (&Interface, &Interface),
     report: &mut Report,
     scan: Option<&mut ScanReport>,
+    progress: Progress,
 ) -> Result<(), String> {
     if wanted.probe {
-        probe::probe(&Target::parse(source)?, &options(args)?, tools, report, scan)?;
+        let phase = progress.phase("probe", None);
+        probe::probe(&Target::parse(source)?, &options(args)?, tools, report, scan, &phase)?;
+        phase.finish();
     }
     Ok(())
 }
@@ -414,7 +463,13 @@ fn help_flag(flag: &str) -> Result<Vec<String>, String> {
     }
 }
 
-fn finish(report: &Report, scan: Option<&ScanReport>, args: &OutputArgs) -> Result<ExitCode, String> {
+/// Prints the result. The run counts as finished just before that.
+fn finish(
+    report: &Report,
+    scan: Option<&ScanReport>,
+    args: &OutputArgs,
+    whole: Phase,
+) -> Result<ExitCode, String> {
     let style = Style {
         color: use_color(args.color),
         width: terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0)),
@@ -426,6 +481,7 @@ fn finish(report: &Report, scan: Option<&ScanReport>, args: &OutputArgs) -> Resu
         Format::Markdown => render::markdown::render(report, scan, style),
         Format::Json => render::json(report, scan)?,
     };
+    whole.finish();
     print(&text)?;
     // With scripts at hand, only what they use counts.
     let has = |severity| match scan {

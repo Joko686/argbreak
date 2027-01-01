@@ -9,6 +9,7 @@ use argbreak::crawl::{self, Ask, Options};
 use argbreak::diff;
 use argbreak::model::Interface;
 use argbreak::probe::probe;
+use argbreak::progress::Phase;
 use argbreak::report::{Answer, Finding, Report, Severity};
 use argbreak::target::Target;
 use common::Pages;
@@ -27,7 +28,9 @@ struct Tried {
 }
 
 fn crawled(pages: &Pages) -> Interface {
-    crawl::crawl(&Target::parse(&pages.command()).unwrap(), &Options::default()).unwrap().interface
+    crawl::crawl(&Target::parse(&pages.command()).unwrap(), &Options::default(), &Phase::default())
+        .unwrap()
+        .interface
 }
 
 fn try_with(old: &[(&str, &str)], new: &[(&str, &str)], options: &Options) -> Tried {
@@ -35,7 +38,7 @@ fn try_with(old: &[(&str, &str)], new: &[(&str, &str)], options: &Options) -> Tr
     let new = crawled(&pages);
     let mut report = diff::compare(&old, &new);
     let target = Target::parse(&pages.command()).unwrap();
-    probe(&target, options, (&old, &new), &mut report, None).unwrap();
+    probe(&target, options, (&old, &new), &mut report, None, &Phase::default()).unwrap();
     assert_eq!(pages.file("WORKED"), None, "a probe started the real work");
     for call in pages.file("calls.log").unwrap_or_default().lines() {
         assert!(call.contains("--help"), "started without a help flag: {call}");

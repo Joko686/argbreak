@@ -8,6 +8,7 @@ version can contain breaking changes.
 - `--probe` starts the new version with the options and commands that seem gone. What it
   still accepts is reported as risky instead of breaking
 - JSON findings have a `probe` field with the answer, the command line and the message
+- `--progress json` reports how far a run is, for programs that drive argbreak
 
 ## 0.1.0
 
