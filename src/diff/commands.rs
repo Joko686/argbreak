@@ -78,6 +78,10 @@ fn replacement<'a>(
     matched: &BTreeMap<&str, &'a str>,
 ) -> Option<&'a str> {
     let before = old.commands.get(path)?;
+    // Without the page that lists it, nothing says that it is gone.
+    if !new.commands.get(above)?.is_read() {
+        return None;
+    }
     let taken: BTreeSet<&str> = matched.values().copied().collect();
     let mut best: Option<(f64, &str)> = None;
     for (to, after) in &new.commands {

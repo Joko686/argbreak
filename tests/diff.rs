@@ -584,3 +584,16 @@ fn a_layout_without_values_says_nothing_about_them() {
     let found = compare(&old, &new).findings;
     assert_eq!(found.iter().map(|f| f.subject.as_str()).collect::<Vec<_>>(), ["--gone"]);
 }
+
+#[test]
+fn commands_below_an_unread_page_did_not_move() {
+    let old = tool(&[("", "", ""), ("box", "", ""), ("box logs", "", LOGS)]);
+    let new = tool(&[("", "", ""), ("box", "", ""), ("run", "", ""), ("run logs", "", LOGS)]);
+    let moved = compare(&old, &new).findings;
+    assert!(moved.iter().any(|f| f.message == "command box logs moved to run logs"), "{moved:?}");
+
+    let new = with(new, "box", |c| c.status = Status::Unread("no answer within 10 s".into()));
+    let found = compare(&old, &new).findings;
+    let kinds: Vec<_> = found.iter().filter(|f| f.severity != Compatible).map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::CommandUnread], "{found:?}");
+}

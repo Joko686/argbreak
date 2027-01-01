@@ -19,6 +19,8 @@ version can contain breaking changes.
   reported as risky, although old calls keep working. `--wait MODE` is now breaking
 - Fixed: a new flag was suggested as the new name of a removed one when it only belonged to
   the same family, such as `--yaml-indent-width` for `--json-indent-size`
+- Fixed: when the help of a command could not be read, its subcommands were reported as moved
+  to another command that has one of the same name
 - Fixed: a short flag that a help page lists twice joined two different flags into one
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained
