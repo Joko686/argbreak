@@ -16,7 +16,7 @@ fetch() { # program version sha256 source
   fi
   file="$dir/$(basename "$4")"
   curl -sSfL --retry 3 -o "$file" "$4"
-  if [ "$3" = '?' ]; then sha256sum "$file"; else echo "$3  $file" | sha256sum -c --quiet; fi
+  echo "$3  $file" | sha256sum -c --quiet
   case "$file" in
     *.tar.gz) tar -xzf "$file" -C "$dir" ;;
     *.zip) unzip -q "$file" -d "$dir" ;;
@@ -35,6 +35,8 @@ compare() { # program old new
   "$argbreak" "$to.old.json" "$new" --new-version "$3" --probe --fail-on never --json >"$to.probe.json"
   "$argbreak" "$to.old.json" "$new" --new-version "$3" --probe --fail-on never --all >"$to.txt"
   python3 recheck.py "$new" "$to" >"$to.recheck.txt"
+  python3 recheck.py --pages "$old" "$to.old.json" "$to.old.pages"
+  python3 recheck.py --pages "$new" "$to.new.json" "$to.new.pages"
 }
 
 export -f fetch compare; export out argbreak

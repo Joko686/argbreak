@@ -2,10 +2,13 @@
 
 recheck.py PROGRAM PREFIX   asks the new PROGRAM about every option that the old
                             version lists, whether argbreak reported it or not
+recheck.py --pages PROGRAM SNAPSHOT DIR    saves every help page as it is printed
 recheck.py --table DIR      one row per program in DIR, as Markdown
 
-Only options are asked about, never a command on its own, and every start has the
-help flag. Lines that start with MISSED or FALSE are for a person to look at.
+Most programs are asked with the help flag beside the option. If that gives no
+answer, the command runs with nothing but the option in an empty directory, which
+is why this belongs into a container. Lines that start with MISSED or FALSE are for
+a person to look at.
 """
 
 import json
@@ -31,21 +34,32 @@ def start(program, words):
 
 
 def form(program, path):
-    """The order of words in which an unknown option fails and plain help does not."""
-    for words in (["--help", "{}"], ["{}", "--help", "--help"]):
-        if start(program, path + [w for w in words if w != "{}"])[0] != 0:
-            continue
-        if start(program, path + [UNKNOWN if w == "{}" else w for w in words])[0] not in (0, None):
-            return words
+    """The order of words in which an unknown option fails, and how that reads."""
+    for words in (["--help", "{}"], ["{}", "--help", "--help"], ["{}"]):
+        code, text = start(program, path + [UNKNOWN if w == "{}" else w for w in words])
+        refusal = next((line.strip() for line in text.splitlines() if UNKNOWN in line), None)
+        if code not in (0, None) and refusal:
+            return words, refusal
     return None
 
 
-def asks(flag, words):
-    name = max(flag["names"], key=len)
-    if flag.get("takes") == "value":
-        choices = flag.get("choices") or ["1"]
-        name = f"{name}={choices[0]}" if name.startswith("--") else name + choices[0]
-    return [name if w == "{}" else w for w in words]
+def refused(flag, order, program, path):
+    """The message, if the program no longer knows one of the spellings."""
+    words, refusal = order
+    for name in flag["names"]:
+        given = name
+        if flag.get("takes") == "value":
+            value = (flag.get("choices") or ["1"])[0]
+            given = f"{name}={value}" if name.startswith("--") else name + value
+        text = start(program, path + [given if w == "{}" else w for w in words])[1]
+        text = " ".join(text.split())
+        # Parsers quote the option with or without its value and its dashes.
+        for shown in (name, given, name.lstrip("-")):
+            if " ".join(refusal.replace(UNKNOWN, shown).split()) in text:
+                return f"{name}: {refusal.replace(UNKNOWN, shown)[:150]}"
+        if name[1] != "-" and "unknown shorthand flag" in text:
+            return f"{name}: unknown shorthand flag"
+    return None
 
 
 def check(program, prefix):
@@ -67,17 +81,16 @@ def check(program, prefix):
             return [f"no answer {path or '(top)'}: {len(page.get('flags', []))} options"]
         lines = []
         for flag in page.get("flags", []):
-            code, text = start(program, words + asks(flag, order))
-            first = next((line for line in text.splitlines() if "rror" in line or "nknown" in line), "")[:160]
+            message = refused(flag, order, program, words)
             names = [(c, n) for n in flag["names"] for c in (path, "")]
             found = next((reported[key] for key in names if key in reported), None)
             what = f"{path} {'/'.join(flag['names'])}"
-            if code != 0 and not (found and found["severity"] == "breaking"):
-                lines.append(f"MISSED    {what}: exit {code}, {first}")
-            elif code == 0 and found and found["severity"] == "breaking":
-                lines.append(f"FALSE     {what}: accepted, but: {found['message']}")
+            if message and not (found and found["severity"] == "breaking"):
+                lines.append(f"MISSED    {what}: {message}")
+            elif not message and found and found["severity"] == "breaking":
+                lines.append(f"FALSE     {what}: still known, but: {found['message']}")
             elif found:
-                lines.append(f"agreed    {what}: {found['severity']}, exit {code}")
+                lines.append(f"agreed    {what}: {found['severity']}, {message or 'still known'}")
             else:
                 lines.append("")
         return lines
@@ -86,6 +99,13 @@ def check(program, prefix):
         lines = [line for part in pool.map(command, sorted(old["commands"].items())) for line in part]
     print(f"{sum(line == '' for line in lines)} options without a finding are accepted")
     print("\n".join(line for line in lines if line))
+
+
+def pages(program, snapshot, directory):
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    for path in [*json.loads(Path(snapshot).read_text())["commands"], "argbreak-made-this-up"]:
+        code, text = start(program, [*path.split(), "--help"])
+        (Path(directory) / f"{path.replace(' ', '-') or 'top'}.txt").write_text(f"{text}\n[exit {code}]\n")
 
 
 def table(directory):
@@ -99,12 +119,14 @@ def table(directory):
         recheck = (path.parent / f"{name}.recheck.txt").read_text()
         cells = [name, f"{old['version']} → {new['version']}", f"{old['commands']} → {new['commands']}",
                  f"{old['flags']} → {new['flags']}", count(plain, "breaking"), count(probe, "breaking"),
-                 count(probe, "risky"), f"{len(old['doubts'])} → {len(new['doubts'])}",
+                 count(probe, "risky"), f"{len(old.get('doubts', []))} → {len(new.get('doubts', []))}",
                  f"{recheck.count('MISSED ')} missed, {recheck.count('FALSE ')} false"]
         print("| " + " | ".join(map(str, cells)) + " |")
 
 
 if sys.argv[1] == "--table":
     table(sys.argv[2])
+elif sys.argv[1] == "--pages":
+    pages(*sys.argv[2:])
 else:
     check(sys.argv[1], sys.argv[2])

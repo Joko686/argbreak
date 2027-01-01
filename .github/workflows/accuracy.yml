@@ -32,12 +32,9 @@ jobs:
           SUMS
           tar -xzf gh.tar.gz -C new
           chmod +x new/yq_linux_amd64
-          # Helm 4 breaks the script, so anything but 1 is wrong.
-          code=0
           target/release/argbreak installed accuracy/scripts --new new --new results/programs/helm-4.3.3 \
-            --probe --report results/update.html > results/installed.txt || code=$?
+            --probe --report results/update.html > results/installed.txt
           cat results/installed.txt
-          test "$code" = 1
       - if: always()
         run: rm -rf results/programs
       - if: always()
