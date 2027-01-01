@@ -14,6 +14,7 @@ pub mod click;
 pub mod cobra;
 pub mod commander;
 pub mod describe;
+pub mod fang;
 pub mod generic;
 pub mod goflag;
 pub mod layout;
@@ -24,7 +25,7 @@ pub mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::{Arg, Dialect, Flag, Lines, Uncertain};
+use crate::model::{Arg, Dialect, Flag, Lines, Takes, Uncertain};
 use text::HelpText;
 
 /// Where a help page comes from.
@@ -83,6 +84,7 @@ pub trait HelpParser: Sync {
 pub fn parsers() -> &'static [&'static dyn HelpParser] {
     &[
         &clap::Clap,
+        &fang::Fang,
         &cobra::Cobra,
         &argparse::Argparse,
         &click::Click,
@@ -103,6 +105,11 @@ pub fn parse(help: &HelpText, context: Context<'_>) -> Page {
     }
     let mut page = best.0.parse(help, context);
     page.dialect = best.0.dialect();
+    if page.dialect != Dialect::Clap {
+        for flag in page.flags.iter_mut().filter(|f| f.takes == Takes::Value) {
+            flag.attached = false;
+        }
+    }
     page.finish(help);
     page
 }

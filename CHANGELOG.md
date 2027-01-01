@@ -14,6 +14,12 @@ version can contain breaking changes.
   one that takes any value, so values that were removed went unnoticed
 - `installed` finds the installed programs that scripts use, compares them with downloaded
   new versions and shows the lines that an update would break
+- Reads the help of cobra programs that use fang, such as goreleaser 2
+- Fixed: a flag that now takes an optional value after `=`, as in `--wait[=MODE]`, was
+  reported as risky, although old calls keep working. `--wait MODE` is now breaking
+- Fixed: a new flag was suggested as the new name of a removed one when it only belonged to
+  the same family, such as `--yaml-indent-width` for `--json-indent-size`
+- Fixed: a short flag that a help page lists twice joined two different flags into one
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained
   HTML page or as Markdown, to open, attach or send

@@ -62,6 +62,7 @@ fn types(flag: &mut Flag) {
     let name = match name.split_once("[=") {
         Some((kind, _)) => {
             flag.takes = Takes::OptionalValue;
+            flag.attached = true;
             flag.value_name = Some(kind.to_owned());
             kind.to_owned()
         }

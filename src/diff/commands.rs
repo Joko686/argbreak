@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Pair, finding, may_contain, similar};
-use crate::model::{Command, Interface, Status};
+use crate::model::{Command, Dialect, Interface, Status};
 use crate::report::{Finding, Kind, Severity};
 
 /// Paths above `path`, nearest first, ending with the program itself.
@@ -178,7 +178,8 @@ fn changed(
         };
         let mut gone = finding(Severity::Breaking, Kind::CommandAliasRemoved, path, alias, message);
         gone.replacement = Some(to.to_owned());
-        found.push(gone.doubt_if(!after.is_read()));
+        // fang lists no aliases.
+        found.push(gone.doubt_if(!after.is_read() || after.dialect == Dialect::Fang));
     }
     for alias in after.aliases.iter().filter(|a| !before.aliases.contains(a) && *a != name) {
         let message = format!("command {path} has the new alias {alias}");

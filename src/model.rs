@@ -62,6 +62,8 @@ pub enum Status {
 pub enum Dialect {
     Clap,
     Cobra,
+    /// cobra with the help layout of fang, which leaves out the values of flags.
+    Fang,
     Argparse,
     Click,
     Commander,
@@ -77,6 +79,9 @@ pub struct Flag {
     pub names: Vec<String>,
     #[serde(default, skip_serializing_if = "Takes::is_nothing")]
     pub takes: Takes,
+    /// The value must follow `=`, so the next word is never taken as one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub attached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

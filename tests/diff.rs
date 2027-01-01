@@ -113,7 +113,7 @@ fn every_change_to_a_flag() {
         ),
         (
             "  --color <W>  When",
-            "  --color[=<W>]  When",
+            "  --color [<W>]  When",
             Risky,
             Kind::FlagValueOptional,
             "--color",
@@ -523,4 +523,43 @@ fn one_removed_flag_is_one_breaking_finding() {
         assert_eq!(&found[0].command, path);
     }
     assert!(checked > 200);
+}
+
+#[test]
+fn an_optional_value_behind_an_equals_sign() {
+    let change = |old, new| {
+        let found = rows(old, new);
+        assert_eq!(found.len(), 1, "{found:?}");
+        (found[0].severity, found[0].message.clone())
+    };
+    let optional = "  --wait[=WHO]  Wait";
+    assert_eq!(
+        change("  --wait  Wait", optional),
+        (Compatible, "--wait now also accepts a value after =".into())
+    );
+    assert_eq!(
+        change("  --wait <WHO>  Wait", optional),
+        (Breaking, "--wait no longer takes the next word as its value, only after =".into())
+    );
+    assert_eq!(change("  --wait  Wait", "  --wait [WHO]  Wait").0, Risky);
+}
+
+#[test]
+fn a_member_of_a_family_is_no_new_name() {
+    // `--json-indent-width` was there before, so `--yaml-indent-width` does not
+    // replace `--json-indent-size`.
+    let kept = "  --json-indent-width <N>  The size of the indentation in JSON files\n";
+    let old = format!("{kept}  --json-indent-size <N>  The size of the indentation in JSON files\n");
+    let new = format!("{kept}  --yaml-indent-width <N>  The size of the indentation in YAML files\n");
+    let found = rows(&old, &new);
+    let kinds: Vec<_> = found.iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::FlagRemoved, Kind::FlagAdded]);
+}
+
+#[test]
+fn a_layout_without_values_says_nothing_about_them() {
+    let old = tool(&[("", "", "  --out <F>  Target\n  --gone  Old")]);
+    let new = with(tool(&[("", "", "  --out  Target")]), "", |c| c.dialect = Dialect::Fang);
+    let found = compare(&old, &new).findings;
+    assert_eq!(found.iter().map(|f| f.subject.as_str()).collect::<Vec<_>>(), ["--gone"]);
 }
