@@ -9,12 +9,16 @@
     clippy::string_slice
 )]
 
-use std::path::Path;
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command as Process, Output};
 
 use argbreak::diff;
 use argbreak::model::{Command, Flag, Interface, Status, Takes};
 use argbreak::render::report::{self, Format, HelpCall, Input, Places};
 use argbreak::report::{Answer, Finding, Hit, Kind, Probe, Report, ScanReport, Unresolved};
+use common::Pages;
 
 const FORMATS: [Format; 2] = [Format::Html, Format::Markdown];
 
@@ -334,5 +338,78 @@ fn the_same_input_gives_the_same_bytes() {
     for format in FORMATS {
         let page = |()| render(format, &diff::compare(&old, &new), None, &old, &new);
         assert_eq!(page(()), page(()));
+    }
+}
+
+const OLD: &str = "gizmo 1.4.0\n\nUsage: gizmo [options]\n\nOptions:\n  --force  Do it\n";
+const NEW: &str = "gizmo 1.5.0\n\nUsage: gizmo [options]\n\nOptions:\n  --yes  Do not ask\n";
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("argbreak-report-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Process::new(env!("CARGO_BIN_EXE_argbreak")).current_dir(&self.0).args(args).output().unwrap()
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.0.join(name)).unwrap()
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn reports_are_written_beside_the_normal_output() {
+    let (old, new) = (Pages::new(&[("root", OLD)]), Pages::new(&[("root", NEW)]));
+    let (old, new) = (old.command(), new.command());
+    let dir = Dir::new("write");
+    std::fs::write(dir.0.join("run.sh"), "fakecli --force\n").unwrap();
+    let plain = dir.run(&["scan", &old, &new, "run.sh", "--name", "fakecli"]);
+    let with = dir
+        .run(&["scan", &old, &new, "run.sh", "--name", "fakecli", "--report", "a.html", "--report", "a.MD"]);
+    assert_eq!((with.status.code(), &with.stdout), (Some(1), &plain.stdout));
+    has(&dir.read("a.html"), &["<!doctype html>", "<mark>--force</mark>", "run.sh:1"]);
+    has(&dir.read("a.MD"), &["# argbreak report", "`run.sh:1`"]);
+    assert_eq!(dir.run(&[&old, &new, "--report", "b.md", "--fail-on", "never"]).status.code(), Some(0));
+    has(&dir.read("b.md"), &["No script was scanned"]);
+}
+
+#[test]
+fn an_unknown_ending_stops_before_any_program_is_started() {
+    let dir = Dir::new("ending");
+    let out = dir.run(&["no-such-program-7f3a", "other-7f3a", "--report", "a.pdf"]);
+    assert_eq!(out.status.code(), Some(2));
+    has(&String::from_utf8_lossy(&out.stderr), &[".html, .htm, .md or .markdown"]);
+}
+
+#[test]
+fn a_report_does_not_overwrite_an_input() {
+    let (old, new) = (Pages::new(&[("root", OLD)]), Pages::new(&[("root", NEW)]));
+    let (old, new) = (old.command(), new.command());
+    let dir = Dir::new("keep");
+    let notes = "```sh\nfakecli --force\n```\n";
+    std::fs::write(dir.0.join("notes.md"), notes).unwrap();
+    for paths in ["notes.md", "."] {
+        let out = dir.run(&["scan", &old, &new, paths, "--report", "notes.md"]);
+        assert_eq!(out.status.code(), Some(2), "{paths}");
+        has(&String::from_utf8_lossy(&out.stderr), &["would overwrite"]);
+        assert_eq!(dir.read("notes.md"), notes);
+    }
+    // An earlier report in the scanned directory may be replaced, and its quoted
+    // lines are not taken for calls.
+    let args = ["scan", &old, &new, ".", "--name", "fakecli", "--report", "report.md"];
+    for _ in 0..2 {
+        assert_eq!(dir.run(&args).status.code(), Some(1));
+        has(&dir.read("report.md"), &["with 1 call."]);
     }
 }

@@ -8,6 +8,8 @@ version can contain breaking changes.
 - `--probe` starts the new version with the options and commands that seem gone. What it
   still accepts is reported as risky instead of breaking
 - JSON findings have a `probe` field with the answer, the command line and the message
+- `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained
+  HTML page or as Markdown, to open, attach or send
 
 ## 0.1.0
 
