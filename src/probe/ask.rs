@@ -203,10 +203,20 @@ impl<'a> Asker<'a> {
             }
             let args = self.args(order, std::slice::from_ref(&tried));
             let reply = self.reply(&args)?;
-            // `-ac=1` is not `-ac`: argparse reads it as `-a` with a value.
-            if reply.help && takes == Takes::Nothing && !name.starts_with("--") {
-                let detail = "it prints its help without a complaint, but may have read it as another option";
-                return Ok(self.probe(Answer::Unclear, &args, Some(detail.into())));
+            let unclear = |detail: &str| Ok(self.probe(Answer::Unclear, &args, Some(detail.into())));
+            // argparse reads `-ac=1` as `-a` with a value, and some programs
+            // turn `-ac` into `--ac` before they look.
+            if reply.help && !name.starts_with("--") {
+                return unclear(
+                    "it prints its help without a complaint, but may have read it as another option",
+                );
+            }
+            // An option that no longer takes a value is not missing one.
+            if reply.help && takes == Takes::Value {
+                let with_value = self.reply(&self.args(order, &[format!("{name}=1")]))?;
+                if !with_value.help && with_value.names(bare(name)) {
+                    return unclear("the program knows it, but it may no longer take a value");
+                }
             }
             if reply.help {
                 let detail = "the program does not know it, and would complain about a known option";
@@ -304,6 +314,8 @@ impl<'a> Asker<'a> {
             // Some programs print their help below the complaint.
             if (!reply.help || reply.names(word))
                 && let Some(line) = reply.line(word)
+                // It may only mind the value, as in "unknown command '1'".
+                && (reply.names(word) || !unknown.iter().skip(1).any(|value| reply.names(value)))
             {
                 return Ok(Some((order, line.to_owned())));
             }

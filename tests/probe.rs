@@ -194,3 +194,15 @@ fn a_bundle_of_letters_is_no_proof() {
     assert_eq!(tried.answer("-ab"), Answer::Unclear, "{:?}", tried.finding("-ab"));
     assert_eq!(tried.finding("-ab").severity, Severity::Breaking);
 }
+
+#[test]
+fn an_option_that_lost_its_value_is_not_gone() {
+    let old =
+        "Usage: fakecli [options]\n\nOptions:\n  --size N   Size\n  --keep N   Stays\n  --help   Help\n";
+    let new = old.replace("  --size N   Size\n", "");
+    let answer = |rules: &str| {
+        try_with(&[("root", old)], &[("root", &new), ("parser", rules)], &Options::default()).answer("--size")
+    };
+    assert_eq!(answer("lenient\n--keep VALUE\n--size\n"), Answer::Unclear);
+    assert_eq!(answer("lenient\n--keep VALUE\n"), Answer::Rejected);
+}
