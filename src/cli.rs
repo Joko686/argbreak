@@ -1,6 +1,6 @@
 //! The command line of argbreak itself.
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -13,10 +13,11 @@ use crate::installed::{Checked, Outcome};
 use crate::model::Interface;
 use crate::parse::text::HelpText;
 use crate::parse::{self, Context};
+use crate::progress::{Phase, Progress};
 use crate::render::report::{self as page, HelpCall, Places};
 use crate::render::{self, Style};
 use crate::report::{Report, ScanReport, Severity};
-use crate::run::Limits;
+use crate::run::{self, Limits};
 use crate::target::Target;
 use crate::{diff, installed, probe, scan, snapshot};
 
@@ -244,6 +245,16 @@ struct CrawlArgs {
     /// Run the program in this directory instead of an empty temporary one
     #[arg(long, value_name = "DIR")]
     workdir: Option<PathBuf>,
+    /// Report progress on standard error, one JSON object per line
+    ///
+    /// The line `cancel` on standard input then stops the run.
+    #[arg(long, value_enum, value_name = "FORMAT")]
+    progress: Option<ProgressFormat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ProgressFormat {
+    Json,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -313,7 +324,10 @@ pub fn main() -> ExitCode {
         }),
         _ => Cli::command().error(ErrorKind::MissingRequiredArgument, "OLD and NEW are both needed").exit(),
     };
-    match run(command) {
+    let result = run(command);
+    // Neither an error nor the success of a cancelled run is to be reported.
+    run::halt_if_cancelled();
+    match result {
         Ok(code) => code,
         Err(error) => {
             // Nothing sensible is left to do if standard error is gone.
@@ -324,6 +338,18 @@ pub fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> Result<ExitCode, String> {
+    // Without a program to start there is nothing to clean up, and Ctrl+C can
+    // stop argbreak as usual.
+    let progress = match &command {
+        Command::Diff(args) => Some(&args.crawl),
+        Command::Scan(args) => Some(&args.crawl),
+        Command::Snapshot(args) => Some(&args.crawl),
+        Command::Check(args) => Some(&args.crawl),
+        Command::Installed(args) => Some(&args.crawl),
+        Command::Parse(_) => None,
+    }
+    .map(prepare)
+    .unwrap_or_default();
     if let Some((wanted, source)) = match &command {
         Command::Diff(args) => Some((&args.probe, &args.new)),
         Command::Scan(args) => Some((&args.probe, &args.new)),
@@ -337,41 +363,62 @@ fn run(command: Command) -> Result<ExitCode, String> {
     match command {
         Command::Diff(args) => {
             keep_inputs(&args.output.report, &[args.old.as_ref(), args.new.as_ref()], &[])?;
-            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
+            let whole = progress.phase("compare", Some(2 + u64::from(args.probe.probe)));
+            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl, progress)?;
             let mut report = diff::compare(&old, &new);
-            probe(&args.probe, &args.new, &args.crawl, (&old, &new), &mut report, None)?;
-            finish(&report, None, (&old, &new), &args.output, &args.crawl)
+            let tools = (&old, &new);
+            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, None, progress)?;
+            finish(&report, None, tools, &args.output, &args.crawl, whole)
         }
         Command::Scan(args) => {
             keep_inputs(&args.output.report, &[args.old.as_ref(), args.new.as_ref()], &args.paths)?;
-            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
+            let whole = progress.phase("compare", Some(3 + u64::from(args.probe.probe)));
+            let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl, progress)?;
             let mut report = diff::compare(&old, &new);
-            let mut found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
+            let phase = progress.phase("scan", None);
+            let name = args.name.as_deref();
+            let mut found = scan::scan(&old, &new, &report, &args.paths, name, &phase)?;
+            phase.finish();
             let tools = (&old, &new);
-            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, Some(&mut found))?;
-            finish(&report, Some(&found), (&old, &new), &args.output, &args.crawl)
+            let scanned = Some(&mut found);
+            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, scanned, progress)?;
+            finish(&report, Some(&found), tools, &args.output, &args.crawl, whole)
         }
-        Command::Installed(args) => check_installed(&args),
+        Command::Installed(args) => check_installed(&args, progress),
         Command::Snapshot(args) => {
-            let mut interface = read(&args.program, &args.crawl)?;
+            let whole = progress.phase("compare", Some(1));
+            let mut interface = read(&args.program, &args.crawl, progress.phase("read-new", Some(1)))?;
             state_version(&mut interface, args.release.as_deref());
             match &args.output {
-                Some(path) => snapshot::save(path, &interface)?,
-                None => print(&snapshot::to_json(&interface)?)?,
+                Some(path) => {
+                    run::uninterrupted(|| snapshot::save(path, &interface))?;
+                    whole.finish();
+                }
+                None => {
+                    let text = snapshot::to_json(&interface)?;
+                    run::halt_if_cancelled();
+                    whole.finish();
+                    print(&text)?;
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
         Command::Check(args) => {
             keep_inputs(&args.output.report, &[&args.snapshot, args.program.as_ref()], &[])?;
+            let whole = progress.phase("compare", Some(2 + u64::from(args.probe.probe)));
+            let phase = progress.phase("read-old", Some(1));
             let old = snapshot::load(&args.snapshot)?;
-            let mut new = read(&args.program, &args.crawl)?;
+            phase.advance("read the snapshot");
+            phase.finish();
+            let mut new = read(&args.program, &args.crawl, progress.phase("read-new", Some(1)))?;
             state_version(&mut new, args.release.as_deref());
             let mut report = diff::compare(&old, &new);
-            probe(&args.probe, &args.program, &args.crawl, (&old, &new), &mut report, None)?;
+            let tools = (&old, &new);
+            probe(&args.probe, &args.program, &args.crawl, tools, &mut report, None, progress)?;
             if args.update {
-                snapshot::save(&args.snapshot, &new)?;
+                run::uninterrupted(|| snapshot::save(&args.snapshot, &new))?;
             }
-            let code = finish(&report, None, (&old, &new), &args.output, &args.crawl)?;
+            let code = finish(&report, None, (&old, &new), &args.output, &args.crawl, whole)?;
             Ok(if args.update { ExitCode::SUCCESS } else { code })
         }
         Command::Parse(args) => {
@@ -394,9 +441,41 @@ fn run(command: Command) -> Result<ExitCode, String> {
     }
 }
 
+/// Gets ready to start programs: they must not outlive a cancelled run.
+fn prepare(args: &CrawlArgs) -> Progress {
+    // Failing to listen only costs the cleaning up.
+    let _ = ctrlc::set_handler(|| run::cancel());
+    run::remove_left_overs();
+    if args.progress.is_none() {
+        return Progress::default();
+    }
+    std::thread::spawn(|| {
+        if asks_to_cancel(io::stdin().lock()) {
+            run::cancel();
+        }
+    });
+    Progress::json()
+}
+
+/// Waits for the line `cancel`. The end of the input is none, because many
+/// callers give no input at all.
+fn asks_to_cancel(mut input: impl BufRead) -> bool {
+    let mut line = Vec::new();
+    let mut whole = true;
+    loop {
+        line.clear();
+        // Bounded, so that endless input does not fill the memory.
+        match input.by_ref().take(64).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return false,
+            Ok(_) if whole && line.trim_ascii() == b"cancel" => return true,
+            Ok(_) => whole = line.ends_with(b"\n"),
+        }
+    }
+}
+
 /// Compares every installed program that has a new version. One that fails does
 /// not stop the others.
-fn check_installed(args: &InstalledArgs) -> Result<ExitCode, String> {
+fn check_installed(args: &InstalledArgs, progress: Progress) -> Result<ExitCode, String> {
     // A wrong option is an error of its own, not one of every program.
     let options = options(&args.crawl)?;
     if args.new.is_empty() && (args.probe.probe || !args.output.report.is_empty()) {
@@ -409,16 +488,22 @@ fn check_installed(args: &InstalledArgs) -> Result<ExitCode, String> {
     }
     let mut failed = false;
     let mut programs: Vec<Checked> = Vec::new();
+    let whole = progress.phase("compare", Some(1));
+    let total = u64::try_from(plan.ready.len()).unwrap_or(u64::MAX);
+    // Around the usual phases, which start again for every program.
+    let all = progress.phase("programs", Some(total));
     for (used, new) in plan.ready {
-        let outcome = match update(&used, &new, args, &options) {
+        let outcome = match update(&used, &new, args, &options, progress) {
             Ok((report, scan)) => {
                 failed |= reaches(args.output.fail_on, &report, Some(&scan));
                 Outcome::Compared { report: Box::new(report), scan }
             }
             Err(error) => Outcome::Failed { error },
         };
+        all.advance(&used.name);
         programs.push(Checked { used, new: Some(new), outcome });
     }
+    all.finish();
     let stuck = plan.stuck.into_iter();
     programs.extend(stuck.map(|(used, error)| Checked {
         used,
@@ -431,6 +516,8 @@ fn check_installed(args: &InstalledArgs) -> Result<ExitCode, String> {
         Format::Markdown => render::installed::markdown(&programs, &plan.without_new, &Places::here()),
         Format::Json => render::installed::json(&programs, &plan.without_new)?,
     };
+    run::halt_if_cancelled();
+    whole.finish();
     print(&text)?;
     let missing = programs.iter().any(|p| matches!(p.outcome, Outcome::Failed { .. }));
     Ok(ExitCode::from(if failed { 1 } else { u8::from(missing) * 2 }))
@@ -442,16 +529,26 @@ fn update(
     new: &Path,
     args: &InstalledArgs,
     options: &crawl::Options,
+    progress: Progress,
 ) -> Result<(Report, ScanReport), String> {
     let (from, to) = (Target::file(&used.name, &used.installed), Target::file(&used.name, new));
-    let (old, new) = at_once(|| start(&from, options), || start(&to, options))?;
+    let read_old = progress.phase("read-old", Some(1));
+    let read_new = progress.phase("read-new", Some(1));
+    let (old, new) = at_once(|| start(&from, options, &read_old), || start(&to, options, &read_new))?;
+    read_old.finish();
+    read_new.finish();
     let mut report = diff::compare(&old, &new);
-    let mut found = scan::scan(&old, &new, &report, &args.paths, Some(&used.name))?;
+    let phase = progress.phase("scan", None);
+    let mut found = scan::scan(&old, &new, &report, &args.paths, Some(&used.name), &phase)?;
+    phase.finish();
     if args.probe.probe {
-        probe::probe(&to, options, (&old, &new), &mut report, Some(&mut found))?;
+        let phase = progress.phase("probe", None);
+        probe::probe(&to, options, (&old, &new), &mut report, Some(&mut found), &phase)?;
+        phase.finish();
     }
     let reports = reports_for(&used.name, &args.output.report);
-    write_reports(&reports, &report, Some(&found), (&old, &new), &args.crawl)?;
+    let tools = (&old, &new);
+    run::uninterrupted(|| write_reports(&reports, &report, Some(&found), tools, &args.crawl))?;
     Ok((report, found))
 }
 
@@ -472,8 +569,11 @@ fn both(
     new: &str,
     versions: &VersionArgs,
     args: &CrawlArgs,
+    progress: Progress,
 ) -> Result<(Interface, Interface), String> {
-    let (mut old, mut new) = at_once(|| read(old, args), || read(new, args))?;
+    let old_phase = progress.phase("read-old", Some(1));
+    let new_phase = progress.phase("read-new", Some(1));
+    let (mut old, mut new) = at_once(|| read(old, args, old_phase), || read(new, args, new_phase))?;
     state_version(&mut old, versions.old_version.as_deref());
     state_version(&mut new, versions.new_version.as_deref());
     Ok((old, new))
@@ -502,15 +602,20 @@ fn is_snapshot(source: &str) -> bool {
 }
 
 /// Loads a snapshot file, or runs a program.
-fn read(source: &str, args: &CrawlArgs) -> Result<Interface, String> {
+fn read(source: &str, args: &CrawlArgs, phase: Phase) -> Result<Interface, String> {
     if is_snapshot(source) {
-        return snapshot::load(Path::new(source));
+        let loaded = snapshot::load(Path::new(source))?;
+        phase.advance("read the snapshot");
+        phase.finish();
+        return Ok(loaded);
     }
-    start(&Target::parse(source)?, &options(args)?)
+    let loaded = start(&Target::parse(source)?, &options(args)?, &phase)?;
+    phase.finish();
+    Ok(loaded)
 }
 
-fn start(target: &Target, options: &crawl::Options) -> Result<Interface, String> {
-    let crawled = crawl::crawl(target, options).map_err(|e| e.to_string())?;
+fn start(target: &Target, options: &crawl::Options, phase: &Phase) -> Result<Interface, String> {
+    let crawled = crawl::crawl(target, options, phase).map_err(|e| e.to_string())?;
     for warning in &crawled.warnings {
         let _ = writeln!(io::stderr(), "argbreak: warning: {warning}");
     }
@@ -525,9 +630,12 @@ fn probe(
     tools: (&Interface, &Interface),
     report: &mut Report,
     scan: Option<&mut ScanReport>,
+    progress: Progress,
 ) -> Result<(), String> {
     if wanted.probe {
-        probe::probe(&Target::parse(source)?, &options(args)?, tools, report, scan)?;
+        let phase = progress.phase("probe", None);
+        probe::probe(&Target::parse(source)?, &options(args)?, tools, report, scan, &phase)?;
+        phase.finish();
     }
     Ok(())
 }
@@ -562,20 +670,29 @@ fn help_flag(flag: &str) -> Result<Vec<String>, String> {
     }
 }
 
+/// Prints the result. The run counts as finished just before that.
 fn finish(
     report: &Report,
     scan: Option<&ScanReport>,
     tools: (&Interface, &Interface),
     args: &OutputArgs,
     crawl: &CrawlArgs,
+    whole: Phase,
 ) -> Result<ExitCode, String> {
     let text = match args.format() {
         Format::Text => render::text::render(report, scan, args.style()),
         Format::Markdown => render::markdown::render(report, scan, args.style()),
         Format::Json => render::json(report, scan)?,
     };
+    // The files go first, so that a run that cannot write them does not count as
+    // finished. The result is printed all the same.
+    let written = run::uninterrupted(|| write_reports(&args.report, report, scan, tools, crawl));
+    run::halt_if_cancelled();
+    if written.is_ok() {
+        whole.finish();
+    }
     print(&text)?;
-    write_reports(&args.report, report, scan, tools, crawl)?;
+    written?;
     Ok(ExitCode::from(u8::from(reaches(args.fail_on, report, scan))))
 }
 
@@ -661,6 +778,17 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn only_a_line_that_says_cancel_cancels() {
+        for yes in ["cancel\n", "cancel", "x\n cancel \r\n"] {
+            assert!(asks_to_cancel(yes.as_bytes()), "{yes:?}");
+        }
+        let long = format!("{}cancel\n", "x".repeat(64));
+        for no in ["", "\n", "cancelled\n", "do not cancel\n", long.as_str()] {
+            assert!(!asks_to_cancel(no.as_bytes()), "{no:?}");
+        }
     }
 
     #[test]

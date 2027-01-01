@@ -8,6 +8,8 @@
 //! 4. [`scan`] looks for script lines that the report affects.
 //! 5. [`render`] prints the result; [`snapshot`] stores a model as JSON.
 //!
+//! [`progress`] tells another program how far all this is.
+//!
 //! The library exists for the binary and its tests. Its API may change in any
 //! release.
 
@@ -18,6 +20,7 @@ pub mod installed;
 pub mod model;
 pub mod parse;
 pub mod probe;
+pub mod progress;
 pub mod render;
 pub mod report;
 pub mod run;

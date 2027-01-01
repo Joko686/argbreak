@@ -3,13 +3,18 @@
 //! This is the only place that starts a program. The caller decides the
 //! arguments; this module guarantees that the program gets no input, cannot run
 //! past its time limit and cannot fill the memory.
+//!
+//! It also knows every program and temporary directory that still exists, so
+//! that [`cancel`] can get rid of them.
 
+use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -102,6 +107,69 @@ const PROXIES: &[&str] =
     &["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"];
 const DEAD_PROXY: &str = "http://127.0.0.1:9";
 
+/// What has to go if the run is cancelled.
+struct Live {
+    cancelled: bool,
+    programs: BTreeSet<u32>,
+    dirs: BTreeSet<PathBuf>,
+}
+
+static LIVE: Mutex<Live> =
+    Mutex::new(Live { cancelled: false, programs: BTreeSet::new(), dirs: BTreeSet::new() });
+
+/// The exit code of a cancelled run, as shells report Ctrl+C.
+const CANCELLED: i32 = 130;
+
+fn lock() -> MutexGuard<'static, Live> {
+    LIVE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The list, unless the run is cancelled. Then the caller never returns: what it
+/// would report next is a result of the cancelling, and the process ends soon.
+fn live() -> MutexGuard<'static, Live> {
+    let live = lock();
+    if !live.cancelled {
+        return live;
+    }
+    drop(live);
+    loop {
+        thread::park();
+    }
+}
+
+/// Waits for the end of the process if the run is cancelled. Call it before
+/// anything that must not happen then.
+pub fn halt_if_cancelled() {
+    drop(live());
+}
+
+/// Runs `work` so that a cancel waits for it. For writing files, which would
+/// otherwise be left half written.
+pub fn uninterrupted<T>(work: impl FnOnce() -> T) -> T {
+    let _live = live();
+    work()
+}
+
+/// Stops every program that was started, with its children, removes the
+/// temporary directories and ends the process. Programs are started while the
+/// list is locked, so none can slip through or be started afterwards.
+pub fn cancel() -> ! {
+    let mut live = lock();
+    live.cancelled = true;
+    let programs: Vec<u32> = std::mem::take(&mut live.programs).into_iter().collect();
+    let dirs = std::mem::take(&mut live.dirs);
+    drop(live);
+    kill_trees(&programs);
+    // Windows keeps the directory of a program that is still ending.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    for dir in dirs {
+        while std::fs::remove_dir_all(&dir).is_err() && dir.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    std::process::exit(CANCELLED)
+}
+
 pub fn capture(
     program: &Path,
     args: &[String],
@@ -127,7 +195,11 @@ pub fn capture(
         command.env_remove(name);
     }
     own_group(&mut command);
+    let mut list = live();
     let mut child = command.spawn().map_err(Failure::Start)?;
+    let id = child.id();
+    list.programs.insert(id);
+    drop(list);
     let stdout = child.stdout.take().map(|s| read_limited(s, limits.output));
     let stderr = child.stderr.take().map(|s| read_limited(s, limits.output));
 
@@ -143,6 +215,7 @@ pub fn capture(
     let (stdout, cut_out) = stdout.unwrap_or_default();
     let (stderr, cut_err) = stderr.unwrap_or_default();
     let truncated = cut_out || cut_err;
+    live().programs.remove(&id);
     if status.is_none() && !truncated {
         return Err(Failure::Timeout);
     }
@@ -199,23 +272,36 @@ fn own_group(command: &mut Command) {
 
 /// Stops the program and everything it started.
 fn kill_tree(child: &mut Child) {
-    let id = child.id();
+    kill_trees(&[child.id()]);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// On Windows a child is only found while its parents still run, and one that is
+/// born while `taskkill` works can be missed. Closing that gap takes a job
+/// object, which the standard library does not offer.
+fn kill_trees(ids: &[u32]) {
+    if ids.is_empty() {
+        return;
+    }
     #[cfg(unix)]
     let mut killer = {
         let mut kill = Command::new("kill");
-        kill.args(["-KILL", "--", &format!("-{id}")]);
+        kill.args(["-KILL", "--"]).args(ids.iter().map(|id| format!("-{id}")));
         kill
     };
     #[cfg(windows)]
     let mut killer = {
         let mut kill = Command::new("taskkill");
-        kill.args(["/T", "/F", "/PID", &id.to_string()]);
-        own_group(&mut kill);
+        kill.args(["/T", "/F"]);
+        for id in ids {
+            kill.args(["/PID", &id.to_string()]);
+        }
         kill
     };
+    // Its own group, so that a second Ctrl+C does not stop the one that stops.
+    own_group(&mut killer);
     let _ = killer.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Replaces the path of a temporary directory. It is another one in every run,
@@ -237,10 +323,14 @@ pub struct Scratch {
 impl Scratch {
     pub fn new() -> io::Result<Self> {
         let base = std::env::temp_dir();
+        let mut list = live();
         for attempt in 0..1000u32 {
             let path = base.join(format!("argbreak-{}-{attempt}", std::process::id()));
             match std::fs::create_dir(&path) {
-                Ok(()) => return Ok(Self { path }),
+                Ok(()) => {
+                    list.dirs.insert(path.clone());
+                    return Ok(Self { path });
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
@@ -261,5 +351,74 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
+        lock().dirs.remove(&self.path);
+    }
+}
+
+/// A run that was killed could not clean up. Its directories are only removed
+/// after a day: no run takes that long, and the number in the name cannot tell
+/// whether its process still lives, because systems use such numbers again.
+const LEFT_OVER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Removes the directories that earlier runs left behind.
+pub fn remove_left_overs() {
+    sweep(&std::env::temp_dir(), SystemTime::now());
+}
+
+fn sweep(base: &Path, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_str().is_some_and(is_scratch_name) {
+            continue;
+        }
+        // This does not follow links, so a link is no directory here.
+        let Ok(meta) = entry.metadata() else { continue };
+        let age = meta.modified().ok().and_then(|at| now.duration_since(at).ok());
+        if meta.is_dir() && age.is_some_and(|age| age > LEFT_OVER) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Exactly `argbreak-<pid>-<n>`.
+fn is_scratch_name(name: &str) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let rest = name.strip_prefix("argbreak-").and_then(|rest| rest.split_once('-'));
+    rest.is_some_and(|(pid, n)| number(pid) && number(n))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_old_directories_of_runs_are_removed() {
+        let base = Scratch::new().unwrap();
+        let dir = |name: &str| {
+            let path = base.path().join(name);
+            std::fs::create_dir_all(path.join("inside")).unwrap();
+            path
+        };
+        let old = dir("argbreak-123-0");
+        let others =
+            ["argbreak-test-1-0", "argbreak-1", "argbreak-1-0-x", "argbreak--0", "other-1-0"].map(dir);
+        let file = base.path().join("argbreak-9-9");
+        std::fs::write(&file, "x").unwrap();
+        #[cfg(unix)]
+        let link = {
+            let link = base.path().join("argbreak-7-7");
+            std::os::unix::fs::symlink(&others[0], &link).unwrap();
+            link
+        };
+
+        sweep(base.path(), SystemTime::now());
+        assert!(old.exists(), "it is not a day old yet");
+
+        sweep(base.path(), SystemTime::now() + LEFT_OVER + Duration::from_secs(60));
+        assert!(!old.exists());
+        assert!(others.iter().all(|p| p.join("inside").exists()));
+        assert!(file.exists());
+        #[cfg(unix)]
+        assert!(link.symlink_metadata().is_ok());
     }
 }

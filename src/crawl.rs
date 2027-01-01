@@ -14,6 +14,7 @@ use std::time::Duration;
 use crate::model::{Command, Doubt, Interface, Status};
 use crate::parse::text::HelpText;
 use crate::parse::{self, Context, Page, Subcommand};
+use crate::progress::Phase;
 use crate::run::{self, Failure, Limits, Scratch, Surroundings};
 use crate::target::Target;
 
@@ -94,17 +95,21 @@ impl std::error::Error for Error {}
 /// A page that was fetched, or why it could not be.
 type Fetched = Result<(HelpText, Page), String>;
 
-pub fn crawl(target: &Target, options: &Options) -> Result<Crawl, Error> {
+/// `progress` is the phase that counts help pages. The caller expects one, for
+/// the program itself.
+pub fn crawl(target: &Target, options: &Options, progress: &Phase) -> Result<Crawl, Error> {
     let scratch = Scratch::new().map_err(Error::Scratch)?;
     let crawler = Crawler {
         target,
         options,
+        progress,
         dir: options.workdir.clone().unwrap_or_else(|| scratch.path().to_owned()),
     };
     let mut warnings = Vec::new();
     let mut interface = Interface::new(&target.name);
 
     let (help, page) = crawler.root()?;
+    progress.advance(format_args!("read the help of {}", target.name));
     interface.version.clone_from(&page.version);
     let mut level = vec![(Vec::new(), help, page)];
     let mut total = 1usize;
@@ -133,6 +138,7 @@ pub fn crawl(target: &Target, options: &Options) -> Result<Crawl, Error> {
                 wanted.push(Wanted { parent: at, path, sub: sub.clone() });
             }
         }
+        progress.expect(wanted.len());
         let fetched = crawler.fetch_all(&wanted);
         let mut next = Vec::new();
         for (wanted, fetched) in wanted.into_iter().zip(fetched) {
@@ -187,6 +193,7 @@ struct Wanted {
 struct Crawler<'a> {
     target: &'a Target,
     options: &'a Options,
+    progress: &'a Phase,
     dir: PathBuf,
 }
 
@@ -268,6 +275,8 @@ impl Crawler<'_> {
                             break;
                         };
                         let page = self.page(&wanted.path);
+                        let path = wanted.path.join(" ");
+                        self.progress.advance(format_args!("read the help of {} {path}", self.target.name));
                         if let Ok(mut slot) = slot.lock() {
                             *slot = Some(page);
                         }

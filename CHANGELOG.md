@@ -30,6 +30,8 @@ version can contain breaking changes.
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained
   HTML page or as Markdown, to open, attach or send
+- `--progress json` reports how far a run is, for programs that drive argbreak
+- Ctrl+C, signals and the input line `cancel` stop the started programs and clean up (exit 130)
 
 ## 0.1.0
 

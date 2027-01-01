@@ -13,6 +13,10 @@ use std::time::Duration;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--linger") {
+        linger(&args[1]);
+        return;
+    }
     let own = std::env::current_exe().unwrap();
     let name = own.file_name().unwrap().to_string_lossy().into_owned();
     let pages = own.with_file_name(format!("{}.pages", name.trim_end_matches(std::env::consts::EXE_SUFFIX)));
@@ -37,6 +41,14 @@ fn main() {
     };
     match page.lines().next().unwrap_or_default() {
         "!hang" => std::thread::sleep(Duration::from_secs(60)),
+        "!family" => family(&dir),
+        "!alone" => {
+            leave_number(&dir);
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        // Hangs only without the user's environment, as `--probe` starts it.
+        "!family-sealed" if std::env::var_os("CARGO_MANIFEST_DIR").is_none() => family(&dir),
+        "!family-sealed" => print!("{}", page.trim_start_matches("!family-sealed\n")),
         "!spam" => {
             let line = [b'x'; 4096];
             while std::io::stdout().write_all(&line).is_ok() {}
@@ -137,4 +149,25 @@ fn parser(dir: &str, args: &[String], rules: &str) {
         Ok(page) => print!("{page}"),
         Err(_) => fail(format!("unknown command '{}'", command.join(" "))),
     }
+}
+
+/// Hangs together with a child process. Both leave their number in `dir`, so
+/// that a test can see whether they are still there.
+fn family(dir: &str) {
+    // A file in the temporary directory, which has to go all the same.
+    std::fs::write("here", "x").unwrap();
+    leave_number(dir);
+    let mut child =
+        std::process::Command::new(std::env::current_exe().unwrap()).args(["--linger", dir]).spawn().unwrap();
+    child.wait().unwrap();
+}
+
+fn linger(dir: &str) {
+    leave_number(dir);
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+fn leave_number(dir: &str) {
+    let id = std::process::id();
+    std::fs::write(Path::new(dir).join(format!("pid-{id}")), "").unwrap();
 }

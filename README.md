@@ -95,6 +95,8 @@ something does, and 2 for errors. With `scan` and `installed`, only changes that
 use count. `installed` also ends with 2 if a program could not be compared and no other one
 breaks.
 
+Programs that drive argbreak: [docs/json.md](docs/json.md) has the result, progress lines and cancelling.
+
 `scan` reads shell scripts, CI workflows, Dockerfiles, Makefiles, `package.json` and code
 blocks in Markdown. It understands wrappers such as `sudo` or `xargs`, line continuations
 and `$(...)`. Calls it cannot resolve, such as `$TOOL --force`, are listed as unresolved.
