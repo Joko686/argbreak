@@ -203,6 +203,11 @@ impl<'a> Asker<'a> {
             }
             let args = self.args(order, std::slice::from_ref(&tried));
             let reply = self.reply(&args)?;
+            // `-ac=1` is not `-ac`: argparse reads it as `-a` with a value.
+            if reply.help && takes == Takes::Nothing && !name.starts_with("--") {
+                let detail = "it prints its help without a complaint, but may have read it as another option";
+                return Ok(self.probe(Answer::Unclear, &args, Some(detail.into())));
+            }
             if reply.help {
                 let detail = "the program does not know it, and would complain about a known option";
                 return Ok(self.probe(Answer::Rejected, &args, Some(detail.into())));
@@ -240,7 +245,8 @@ impl<'a> Asker<'a> {
     /// A subcommand that is no longer listed may still have a help page.
     fn command(&self, name: &str) -> Result<Probe, String> {
         let ask = |name: &str| [self.words.as_slice(), &[name.to_owned()], self.runner.help].concat();
-        let unknown = self.reply(&ask(UNKNOWN))?;
+        let answer = self.runner.run(&ask(UNKNOWN))?;
+        let unknown = self.plain.read(&answer, Context { program: &self.new.name, path: &self.words });
         let args = ask(name);
         let output = self.runner.run(&args)?;
         let words = [self.words.as_slice(), &[name.to_owned()]].concat();
@@ -248,7 +254,9 @@ impl<'a> Asker<'a> {
         let reply = self.plain.read(&output, context);
         let line = reply.line(name).map(str::to_owned);
         let complaint = unknown.line(UNKNOWN);
-        if !unknown.help && complaint.is_none() {
+        // goreleaser runs a default command for names it does not know.
+        let like_real = !unknown.names(UNKNOWN) && answer.status == self.plain.status();
+        if !unknown.help && (complaint.is_none() || like_real) {
             return Err("it answers a made-up command like a real one".into());
         }
         let same = complaint.is_some_and(|c| reply.repeats(c, UNKNOWN, name));
