@@ -97,8 +97,8 @@ downloads the versions in [updates.tsv](../accuracy/updates.tsv).
 
 [recheck.py](../accuracy/recheck.py) does not use argbreak's judgement. It asks the new
 version about every option that the old help lists, also about those without a finding, and
-compares the answer with that to a made-up option. About 2300 options without a finding
-were all still accepted. What it disagreed on was looked up in the changelog or the source
+compares the answer with that to a made-up option. Of about 2300 options without a finding,
+all but one were still accepted. What it disagreed on was looked up in the changelog or the source
 code. Findings about defaults, arguments and allowed values were read by hand.
 
 ### The 21 false alarms
@@ -121,8 +121,11 @@ code. Findings about defaults, arguments and allowed values were read by hand.
 
 ### Missed
 
-The recheck found no removed option that argbreak had missed. Changes that do not show in
-the list of options stay invisible. These are from the changelogs:
+The recheck found one option that stopped working without a finding: GoReleaser 2.20 still
+lists `-v` for `--version`, but answers "unknown shorthand flag". argbreak trusts the help.
+
+Other changes that do not show in the list of options stay invisible too. These are from the
+changelogs:
 
 - `helm install --post-renderer` now takes the name of a plugin instead of a program.
 - `M` no longer means month in `fd --changed-within`.
