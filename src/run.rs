@@ -218,6 +218,15 @@ fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Replaces the path of a temporary directory. It is another one in every run,
+/// which would look like a change.
+pub fn hide(text: &str, dir: &Path, name: &str) -> String {
+    // macOS reports the directory behind a link. That path contains the other
+    // one, so it goes first.
+    let real = dir.canonicalize().unwrap_or_else(|_| dir.to_owned());
+    text.replace(real.to_string_lossy().as_ref(), name).replace(dir.to_string_lossy().as_ref(), name)
+}
+
 /// An empty directory that is removed again. Programs run in it, so a program
 /// that ignores the help flag and writes files does not hit the user's project.
 #[derive(Debug)]

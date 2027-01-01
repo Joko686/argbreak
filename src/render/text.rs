@@ -38,6 +38,7 @@ pub fn render(report: &Report, scan: Option<&ScanReport>, style: Style) -> Strin
         summary(&mut out, scan, style.all);
     }
     findings(&mut out, report, scan, style.all);
+    trials(&mut out, report);
     doubts(&mut out, report, style.all);
     semver(&mut out, report);
     out.text
@@ -214,6 +215,16 @@ impl Out {
         self.source(hit);
         self.indented(SOURCE_INDENT, &message(&hit.finding));
         self.replacement(SOURCE_INDENT, &hit.finding);
+        self.trial(SOURCE_INDENT, &hit.finding, true);
+    }
+
+    /// What came of trying a finding. An answer that settles it is already part
+    /// of the message, so it is only shown in full with `all`.
+    fn trial(&mut self, indent: usize, finding: &Finding, all: bool) {
+        let settled = || phrase::tried(finding).filter(|_| all);
+        if let Some(text) = phrase::open(finding).or_else(settled) {
+            self.indented(indent, &words(&text, DIM));
+        }
     }
 
     fn replacement(&mut self, indent: usize, finding: &Finding) {
@@ -383,6 +394,7 @@ fn findings(out: &mut Out, report: &Report, scan: Option<&ScanReport>, all: bool
             // A script hit above already says what to use.
             if !scan.is_some_and(|s| s.hits.iter().any(|h| h.finding == **finding)) {
                 out.replacement(indent, finding);
+                out.trial(indent, finding, all);
             }
         }
     }
@@ -396,6 +408,13 @@ fn findings(out: &mut Out, report: &Report, scan: Option<&ScanReport>, all: bool
         let them = if hidden == 1 { "it" } else { "them" };
         let text = format!("{} hidden, show {them} with --all", phrase::plural(hidden, "compatible change"));
         out.put(&[], 2, &words(&text, DIM));
+    }
+}
+
+fn trials(out: &mut Out, report: &Report) {
+    if let Some(counts) = phrase::trials(report) {
+        out.gap();
+        out.put(&[("tried with the new version", DIM), ("  ", PLAIN)], 2, &words(&counts, PLAIN));
     }
 }
 

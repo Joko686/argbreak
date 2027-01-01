@@ -237,11 +237,7 @@ impl Crawler<'_> {
         if self.options.workdir.is_some() {
             return text.to_owned();
         }
-        // macOS reports the directory behind a link. That path contains the
-        // other one, so it goes first.
-        let real = self.dir.canonicalize().unwrap_or_else(|_| self.dir.clone());
-        let text = text.replace(real.to_string_lossy().as_ref(), ".");
-        text.replace(self.dir.to_string_lossy().as_ref(), ".")
+        run::hide(text, &self.dir, ".")
     }
 
     fn args(&self, path: &[String]) -> Vec<String> {

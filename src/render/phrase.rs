@@ -1,7 +1,7 @@
 //! Wording that the terminal and the Markdown output share.
 
 use crate::model::Doubt;
-use crate::report::{Bump, DoubtKind, Finding, Kind, Report, Severity, Side};
+use crate::report::{Answer, Bump, DoubtKind, Finding, Kind, Report, Severity, Side};
 
 pub fn plural(count: usize, one: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
@@ -38,6 +38,48 @@ pub fn replacement(finding: &Finding) -> Option<&str> {
     let advises = matches!(finding.kind, Kind::CommandRenamed | Kind::FlagRenamed | Kind::FlagAliasRemoved);
     let said = finding.message.split_whitespace().any(|word| word.trim_matches(PUNCTUATION) == replacement);
     (!(advises && said)).then_some(replacement)
+}
+
+/// Why trying a finding left it open.
+pub fn open(finding: &Finding) -> Option<String> {
+    let probe = finding.probe.as_ref()?;
+    let detail = probe.detail.as_deref().unwrap_or("no reason given");
+    match probe.answer {
+        Answer::Unclear => Some(format!("tried, but the answer is unclear: {detail}")),
+        Answer::NotTried => Some(format!("not tried: {detail}")),
+        Answer::Accepted | Answer::Rejected => None,
+    }
+}
+
+/// The command line that was tried and what the program said.
+pub fn tried(finding: &Finding) -> Option<String> {
+    let probe = finding.probe.as_ref()?;
+    let command = probe.command.as_deref()?;
+    let detail = match (&probe.detail, probe.answer) {
+        (Some(detail), _) => detail,
+        (None, Answer::Accepted) => "prints its help without a complaint",
+        (None, _) => "no message",
+    };
+    Some(format!("tried {command} → {detail}"))
+}
+
+/// How the trials went, if there were any.
+pub fn trials(report: &Report) -> Option<String> {
+    let count = |answer| {
+        report.findings.iter().filter(|f| f.probe.as_ref().is_some_and(|p| p.answer == answer)).count()
+    };
+    let parts: Vec<String> = [
+        (Answer::Rejected, "rejected"),
+        (Answer::Accepted, "still accepted"),
+        (Answer::Unclear, "unclear"),
+        (Answer::NotTried, "not tried"),
+    ]
+    .into_iter()
+    .map(|(answer, what)| (count(answer), what))
+    .filter(|&(count, _)| count > 0)
+    .map(|(count, what)| format!("{count} {what}"))
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// What can cling to a word in a sentence.

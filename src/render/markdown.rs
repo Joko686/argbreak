@@ -140,6 +140,9 @@ fn top(report: &Report, scan: Option<&ScanReport>) -> String {
             if lost > 0 { format!(", {lost} could not be followed") } else { String::new() }
         ));
     }
+    if let Some(trials) = phrase::trials(report) {
+        top.push_str(&format!("\nTried with the new version: {trials}.\n"));
+    }
     top.push_str(&format!("\nSuggested bump: **{}**.", phrase::bump(report.semver.suggested)));
     if let Some(actual) = report.semver.actual {
         top.push_str(&format!(" Released as: **{}**.", phrase::bump(actual)));
@@ -246,6 +249,9 @@ fn change(finding: &Finding) -> String {
     let mut change = prose(&cap(text, CELL));
     if finding.uncertain {
         change.push_str(" _(uncertain: unread help text may explain it away)_");
+    }
+    if let Some(open) = phrase::open(finding) {
+        change.push_str(&format!(" _({})_", prose(&cap(&open, CELL))));
     }
     change
 }
