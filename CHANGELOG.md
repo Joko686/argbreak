@@ -21,6 +21,8 @@ version can contain breaking changes.
   the same family, such as `--yaml-indent-width` for `--json-indent-size`
 - Fixed: when the help of a command could not be read, its subcommands were reported as moved
   to another command that has one of the same name
+- Calls such as `yq '.image.tag = 1' values.yaml` are followed, although the help of yq only
+  lists commands
 - Fixed: a short flag that a help page lists twice joined two different flags into one
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained

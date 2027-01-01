@@ -2,6 +2,7 @@
 
 use super::shell::{self, Command, Syntax, Word};
 use crate::model::{Dialect, Flag, Interface, Takes};
+use crate::parse::is_command_name;
 
 /// A flag as a script uses it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,7 +215,10 @@ pub fn read<'a>(words: &'a [Word], tool: &Interface) -> Option<Call<'a>> {
             call.steps.push(word);
             continue;
         }
-        if call.positionals.is_empty() && expects_command(tool, &call) {
+        // yq's `'.image.tag = 1'` cannot be a command, so the help left out that
+        // the program takes arguments.
+        let may_be_command = word.dynamic || is_command_name(&text);
+        if call.positionals.is_empty() && may_be_command && expects_command(tool, &call) {
             let what =
                 if word.dynamic { "is only known at run time" } else { "is no command of the old version" };
             call.doubt.get_or_insert(format!("{text} {what}"));
