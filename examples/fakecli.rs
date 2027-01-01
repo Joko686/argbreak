@@ -2,6 +2,8 @@
 //!
 //! Prints `DIR/sub-sub.txt` (`DIR/root.txt` for the program itself). If the file
 //! starts with `!`, it does what the first line says instead of printing help.
+//!
+//! A copy of it called `tool` takes no `DIR`, if there is a `tool.pages` beside it.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -11,11 +13,14 @@ use std::time::Duration;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = args.remove(0);
-    if dir == "--linger" {
-        linger(&args[0]);
+    if args.first().is_some_and(|a| a == "--linger") {
+        linger(&args[1]);
         return;
     }
+    let own = std::env::current_exe().unwrap();
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    let pages = own.with_file_name(format!("{}.pages", name.trim_end_matches(std::env::consts::EXE_SUFFIX)));
+    let dir = if pages.is_dir() { pages.to_string_lossy().into_owned() } else { args.remove(0) };
     if let Ok(rules) = std::fs::read_to_string(Path::new(&dir).join("parser.txt")) {
         parser(&dir, &args, &rules);
         return;
@@ -138,7 +143,9 @@ fn parser(dir: &str, args: &[String], rules: &str) {
         return;
     }
     let name = if command.is_empty() { "root".to_owned() } else { command.join("-") };
-    match std::fs::read_to_string(Path::new(dir).join(format!("{name}.txt"))) {
+    let page = |name: &str| std::fs::read_to_string(Path::new(dir).join(format!("{name}.txt")));
+    // `default.txt` is the page of the command that runs for unknown names.
+    match page(&name).or_else(|_| page("default")) {
         Ok(page) => print!("{page}"),
         Err(_) => fail(format!("unknown command '{}'", command.join(" "))),
     }

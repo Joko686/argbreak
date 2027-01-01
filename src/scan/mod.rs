@@ -8,6 +8,7 @@ mod call;
 mod files;
 mod shell;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::model::{Flag, Interface};
@@ -41,7 +42,7 @@ pub fn scan(
         found.files += 1;
         let scan = Scan { old, new, report, lines: text.lines().collect(), file: shown(&path) };
         for block in files::blocks(&path, &text) {
-            for words in call::calls(&block.text, block.syntax, &names) {
+            for words in call::calls(&block.text, block.syntax, &|name| names.iter().any(|n| n == name)) {
                 if let Some(call) = call::read(&words, old) {
                     found.calls += 1;
                     scan.judge(&call, &mut found);
@@ -58,23 +59,51 @@ pub fn scan(
     Ok(found)
 }
 
-/// `tool-1.9.0` and `tool_v2` are files; scripts say `tool`.
+/// Counts the calls of every program in `paths` that `is_program` knows.
+pub fn programs(
+    paths: &[PathBuf],
+    is_program: &dyn Fn(&str) -> bool,
+) -> Result<BTreeMap<String, u32>, String> {
+    let wanted = |name: &str| !call::is_wrapper(name) && is_program(name);
+    let mut found = BTreeMap::new();
+    for path in files::collect(paths)? {
+        let Some(text) = files::read(&path) else { continue };
+        for block in files::blocks(&path, &text) {
+            for words in call::calls(&block.text, block.syntax, &wanted) {
+                let name = words.first().map(|w| call::base_name(w.text().trim_start_matches('@')));
+                *found.entry(name.unwrap_or_default()).or_insert(0) += 1;
+            }
+        }
+    }
+    Ok(found)
+}
+
 fn names(old: &Interface, new: &Interface, name: Option<&str>) -> Vec<String> {
     if let Some(name) = name {
         return vec![name.to_owned()];
     }
-    let mut names = vec![old.name.clone(), new.name.clone()];
+    let mut names = Vec::new();
     for full in [&old.name, &new.name] {
-        let version = full.char_indices().filter(|(_, c)| "-_@".contains(*c)).find(|(at, _)| {
-            let rest = full.get(at + 1..).unwrap_or_default();
-            let rest = rest.strip_prefix('v').unwrap_or(rest);
-            rest.starts_with(|c: char| c.is_ascii_digit()) || matches!(rest, "old" | "new")
-        });
-        names.extend(version.and_then(|(at, _)| full.get(..at)).filter(|n| !n.is_empty()).map(str::to_owned));
+        names.extend([full.clone(), plain_name(full).to_owned()]);
     }
     names.sort();
     names.dedup();
     names
+}
+
+/// `tool-1.9.0`, `tool_v2` and `tool-linux-amd64` are files; scripts say `tool`.
+pub fn plain_name(full: &str) -> &str {
+    const PLATFORMS: &[&str] = &[
+        "linux", "darwin", "macos", "windows", "win32", "win64", "amd64", "arm64", "aarch64", "x86", "x64",
+        "i686", "old", "new",
+    ];
+    let end = full.char_indices().filter(|(_, c)| "-_@".contains(*c)).find(|(at, _)| {
+        let rest = full.get(at + 1..).unwrap_or_default();
+        let rest = rest.strip_prefix('v').unwrap_or(rest);
+        let word = rest.split(['-', '_', '.']).next().unwrap_or_default().to_ascii_lowercase();
+        rest.starts_with(|c: char| c.is_ascii_digit()) || PLATFORMS.contains(&word.as_str())
+    });
+    end.and_then(|(at, _)| full.get(..at)).filter(|name| !name.is_empty()).unwrap_or(full)
 }
 
 fn shown(path: &Path) -> String {
@@ -310,4 +339,27 @@ impl Scan<'_> {
 
 fn others(names: &[String], but: &str) -> String {
     names.iter().filter(|n| *n != but).cloned().collect::<Vec<_>>().join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_downloaded_files() {
+        for (full, plain) in [
+            ("tool-1.9.0", "tool"),
+            ("tool_v2", "tool"),
+            ("tool-linux-amd64", "tool"),
+            ("yq_windows_amd64", "yq"),
+            ("docker-compose", "docker-compose"),
+            ("docker-compose-linux-x86_64", "docker-compose"),
+            ("tool-new", "tool"),
+            ("tool-newer", "tool-newer"),
+            ("python3.12", "python3.12"),
+            ("-1", "-1"),
+        ] {
+            assert_eq!(plain_name(full), plain);
+        }
+    }
 }

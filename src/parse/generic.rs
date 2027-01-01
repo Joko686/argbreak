@@ -195,7 +195,17 @@ pub fn add_opposites(page: &mut Page) {
 }
 
 /// Adds a flag, or merges it if the page lists the same spelling again.
-pub fn add_flag(flag: Flag, line: &Line, page: &mut Page) {
+pub fn add_flag(mut flag: Flag, line: &Line, page: &mut Page) {
+    // deno 1 lists both `-S, --allow-sys` and `-S, --deny-sys`. The first one
+    // gets the letter.
+    let is_long = |n: &String| n.starts_with("--");
+    let another = twin_at(page, &flag).and_then(|at| page.flags.get(at)).is_some_and(|twin| {
+        twin.names.iter().any(is_long) && !flag.names.iter().any(|n| is_long(n) && twin.has(n))
+    });
+    if another && flag.names.iter().any(is_long) {
+        page.uncertain.push(doubt(line, Doubt::ConflictingFlag));
+        flag.names.retain(|n| !page.index.flags.contains_key(n));
+    }
     let Some(at) = twin_at(page, &flag) else {
         let at = page.flags.len();
         page.index.flags.extend(flag.names.iter().map(|n| (n.clone(), at)));

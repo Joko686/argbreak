@@ -34,10 +34,14 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new() -> Self {
+        Self::new_in(std::env::temp_dir())
+    }
+
+    fn new_in(base: PathBuf) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("argbreak-progress-{}-{number}", std::process::id());
-        let dir = std::env::temp_dir().join(name);
+        let dir = base.join(name);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
@@ -222,6 +226,49 @@ fn snapshot_and_check_use_the_phases_that_fit() {
 
     let output = argbreak(&[file, file, "--progress=json"]);
     check(&progress(&output), true);
+}
+
+#[test]
+fn installed_counts_programs() {
+    let root = Dir::new_in(env!("CARGO_TARGET_TMPDIR").into());
+    std::fs::create_dir_all(root.0.join("bin")).unwrap();
+    std::fs::create_dir_all(root.0.join("new")).unwrap();
+    root.write("deploy.sh", "gizmo --force\ngadget --force\n");
+    let binaries = Path::new(env!("CARGO_BIN_EXE_argbreak")).parent().unwrap();
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let stand_in = binaries.join("examples").join(format!("fakecli{suffix}"));
+    for (dir, help) in [("bin", ROOT), ("new", LESS)] {
+        for name in ["gizmo", "gadget"] {
+            let program = root.0.join(dir);
+            std::fs::hard_link(&stand_in, program.join(format!("{name}{suffix}"))).unwrap();
+            let pages = program.join(format!("{name}.pages"));
+            std::fs::create_dir_all(&pages).unwrap();
+            for (page, text) in [("root", help), ("one", LEAF), ("two", LEAF)] {
+                std::fs::write(pages.join(format!("{page}.txt")), text).unwrap();
+            }
+        }
+    }
+    let output = command(&["installed", "deploy.sh", "--new=new", "--progress=json"])
+        .current_dir(&root.0)
+        .env("PATH", root.0.join("bin"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+    let lines = progress(&output);
+    let phases = check(&lines, true);
+    assert_eq!(names(&phases), ["compare"]);
+    assert_eq!(done(&phases, "compare"), 2);
+}
+
+#[test]
+fn a_report_that_cannot_be_written_is_an_error() {
+    let tool = pages(ROOT);
+    let tool = tool.command();
+    let output = argbreak(&[&tool, &tool, "--report=no-such-directory-7f3a/r.md", "--progress=json"]);
+    assert_eq!(output.status.code(), Some(2));
+    let text = String::from_utf8(output.stderr).unwrap();
+    let lines: Vec<Line> = text.lines().filter(|l| l.starts_with('{')).map(line).collect();
+    check(&lines, false);
 }
 
 #[test]

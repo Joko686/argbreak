@@ -50,6 +50,7 @@ example when a flag is gone from a page that has unreadable lines.
 | `probe/` | Tries findings with the new version and corrects their severity |
 | `progress.rs` | The lines of `--progress json`, described in [json.md](json.md) |
 | `scan/` | Finds calls in files, splits them like a shell, and matches them with a report |
+| `installed.rs` | Which installed programs scripts call, and which file is the new version of each |
 | `render/` | Terminal, Markdown and JSON output. Text from programs is cleaned here |
 | `action.yml`, `action/` | The GitHub Action, a thin layer over the binary |
 
@@ -61,7 +62,8 @@ example when a flag is gone from a page that has unreadable lines.
 2. Flags match by any long spelling. If only a short one is left, the descriptions have
    to agree, otherwise the flag was given to another option (`flag-rebound`).
 3. A flag that is gone is compared with the new flags of the page. A close match is
-   reported as a rename, with the replacement.
+   reported as a rename, with the replacement, unless a flag that both versions have fits
+   as well.
 4. The same finding on a command and on the commands below it is reported once.
 
 ## How a flag is tried
@@ -74,6 +76,9 @@ answer means. For each command, a made-up option finds the form that works:
 | `tool --help --flag` | error | help | cobra, click |
 | `tool --flag --help --help` | error | help | clap, Go, optparse, GNU |
 | `tool --flag=1 --help --help`, or `--flag` without its value | help | error | argparse |
+
+A single dash with several letters, such as `-ac`, gives no answer in the third form:
+argparse reads `-ac=1` as `-a` with a value.
 
 The help flag is there twice because an option may take the next word as its value. The
 third form misuses the option on purpose; a listed option shows first that misuse is

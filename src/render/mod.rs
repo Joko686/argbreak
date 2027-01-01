@@ -1,8 +1,10 @@
 //! Turns reports into text for terminals, Markdown and JSON.
 
 mod clean;
+pub mod installed;
 pub mod markdown;
 mod phrase;
+pub mod report;
 pub mod text;
 
 use serde::Serialize;
@@ -28,7 +30,11 @@ struct Json<'a> {
 
 /// The whole result as one JSON object. Nothing is left out or shortened.
 pub fn json(report: &Report, scan: Option<&ScanReport>) -> Result<String, String> {
-    let mut json = serde_json::to_string_pretty(&Json { report, scan }).map_err(|e| e.to_string())?;
+    pretty(&Json { report, scan })
+}
+
+fn pretty(value: &impl Serialize) -> Result<String, String> {
+    let mut json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     json.push('\n');
     Ok(json)
 }

@@ -46,7 +46,15 @@ argbreak scan old/gh new/gh .github scripts  # which of my lines are affected
 argbreak old/gh new/gh --format markdown     # for a pull request
 argbreak old/gh new/gh --json                # for another program
 argbreak old/gh new/gh --probe               # does it still accept what seems gone?
+argbreak scan old/gh new/gh . --report gh.html  # a page to attach to an issue
 ```
+
+`--report FILE` writes one document about the comparison in addition to the normal
+output, as HTML or Markdown by the ending of the file: each breaking and risky change
+with the affected script lines, the old and the new help entry as argbreak read them,
+and a command to try it. The HTML file needs no network and no scripts. Personal paths
+are shortened and the values that clap prints in `[env: ...]` are left out, but read a
+report before you send it: it quotes your script lines.
 
 A version can be a path, a command line such as `"python -m pip"`, or a snapshot file:
 
@@ -62,8 +70,30 @@ argbreak check mytool.json ./mytool --update # accept the change
 | **risky** | It still runs, but the result can differ | another default, flag is now deprecated |
 | **compatible** | Old calls keep working | new flag, new alias, more allowed values |
 
+### Before you update installed programs
+
+```sh
+argbreak installed .github scripts                  # which installed programs do they use?
+argbreak installed .github scripts --new downloads  # what would the new versions break?
+```
+
+`installed` finds the calls in your files that lead to a program on your `PATH`. Put the
+new versions into a directory, unpacked but not installed, and name it with `--new`. A
+file such as `gh_2.95.0_linux_amd64` or `gh-2.95/bin/gh` belongs to `gh`. argbreak compares
+each pair and shows the affected lines. It downloads and installs nothing, and it only
+starts programs that have a new version to compare with. `--report update.html` writes one
+page per program, `update-gh.html` for example.
+
+Files that are not self-contained, such as the start script of a Python package, need
+their environment around them: name the script inside a virtual environment with the new
+version.
+
+### Exit status
+
 The exit status is 0 when nothing reaches `--fail-on` (default `breaking`), 1 when
-something does, and 2 for errors. With `scan`, only changes that your files use count.
+something does, and 2 for errors. With `scan` and `installed`, only changes that your files
+use count. `installed` also ends with 2 if a program could not be compared and no other one
+breaks.
 
 Programs that drive argbreak: [docs/json.md](docs/json.md) has the result, progress lines and cancelling.
 
@@ -111,10 +141,10 @@ argbreak knows what the help text says, nothing more.
   `NOT READ` and listed with `--all`. If such a line may explain a finding away, the
   finding is marked as uncertain.
 
-In five real updates (ripgrep, ruff, Black, pip, GitHub CLI), the help text alone gives 26
-breaking findings, and 11 of them stop a script at once. The other 15 are flags that are
-still accepted. With `--probe`, all 26 were judged correctly.
-[docs/accuracy.md](docs/accuracy.md) has the details, misses included.
+In 13 real updates, among them Helm 3 → 4, Deno 1 → 2 and golangci-lint 1 → 2, the help
+text alone gives 218 breaking findings, and 96 of them are real. Most of the others are
+flags that are hidden but still accepted. With `--probe`, 117 are left, with the same 96
+among them. [docs/accuracy.md](docs/accuracy.md) has the details, misses included.
 
 ### It runs the program
 

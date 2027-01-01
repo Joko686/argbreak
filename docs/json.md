@@ -2,8 +2,8 @@
 
 `--json` (short for `--format json`) prints the result on standard output.
 `--progress json` reports on standard error how far the run is. Both work with
-`diff`, the short form `argbreak OLD NEW`, `scan` and `check`. `snapshot` takes
-`--progress` and always writes JSON.
+`diff`, the short form `argbreak OLD NEW`, `scan`, `check` and `installed`.
+`snapshot` takes `--progress` and always writes JSON.
 
 ## The result
 
@@ -44,6 +44,11 @@ program said or why it was not asked.
 has `file`, `line`, `column` and `width` (in characters, the column starts at 1),
 `text` (the line) and `finding`. An unresolved call has `file`, `line`, `text` and
 `reason`.
+
+`installed` prints another object: `schema`, `programs` and `without_new`. Both
+lists hold `name`, `installed` (the file) and `calls`. An entry of `programs` also
+has `new` (optional) and either `report` (the object above) with `scan`, or
+`error`.
 
 An example from the program the tests use, `examples/fakecli.rs` under the name
 `gizmo`, where `--force` is gone in 1.5.0 and a script still uses it:
@@ -125,7 +130,8 @@ counts phases.
 | `probe` | questions | Only with `--probe`. `total` can be `0` |
 
 `snapshot` has `read-new` alone, `check` has `read-old`, `read-new` and with
-`--probe` also `probe`.
+`--probe` also `probe`. `installed` has `compare` alone, which counts the programs
+it compares, with one `step` per program.
 
 A phase writes at most about ten `step` lines a second. Its last state is always
 written. A run or phase that fails has no `finished`.
@@ -164,8 +170,12 @@ Closing the pipe is fine: argbreak carries on without the lines.
 | --- | --- |
 | 0 | Nothing at or above `--fail-on`. `snapshot` and `check --update` succeeded |
 | 1 | Findings at or above `--fail-on`. The result is complete |
-| 2 | Error. No result |
+| 2 | Error. No result, with two exceptions below |
 | 130 | Cancelled. No result |
+
+`installed` exits with 2 and still prints its result if some program could not be
+compared. A `--report` file that cannot be written also gives 2 after the result,
+and then `compare` has no `finished`.
 
 ## Cancelling
 

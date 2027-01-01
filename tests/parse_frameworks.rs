@@ -280,6 +280,16 @@ fn argparse_every_kind_of_flag() {
 }
 
 #[test]
+fn argparse_a_single_choice_is_a_choice() {
+    let help = "usage: tool [-h] [--style {red}] [--out FILE]\n\noptions:\n  \
+                -h, --help     show this help message and exit\n  --style {red}  Look\n  --out FILE     Where\n";
+    let page = page(help, &[]);
+    let choices = |name: &str| page.flags.iter().find(|f| f.has(name)).unwrap().choices.clone();
+    assert_eq!(choices("--style"), ["red"]);
+    assert!(choices("--out").is_empty());
+}
+
+#[test]
 fn argparse_named_subcommands_with_aliases() {
     let raw = "usage: gizmo [-h] COMMAND ...\n\npositional arguments:\n  COMMAND\n    \
                init (new)  create a project, with a text that is\n                \
@@ -468,4 +478,52 @@ fn go_flag_with_one_flag_and_a_long_program_path_is_still_help() {
     assert_eq!(read.summary, "");
     assert!(parse::looks_like_help(&help, &read));
     check(&read, &["-v"], &[], &[], &[]);
+}
+
+#[test]
+fn fang_indents_the_page_and_shows_no_values() {
+    let raw = "\n  Builds gizmos.\n         \n  USAGE  \n         \n    gizmo [command] [--flags]  \n            \n  \
+               EXAMPLES  \n            \n    # A trial:\n    gizmo build --snapshot\n            \n  COMMANDS  \n            \n    \
+               build [--flags]                Builds it\n    check [settings files] [--flags]  Checks it\n    \
+               help [command]                 Help about any command\n         \n  FLAGS  \n         \n    \
+               -f --config     Load settings\n    -h --help       Help for gizmo\n";
+    let read = page(raw, &[]);
+    assert_eq!(read.dialect, Dialect::Fang);
+    assert_eq!(read.summary, "Builds gizmos.");
+    let commands: Vec<&str> = read.subcommands.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(commands, ["build", "check", "help"]);
+    assert_eq!(read.flags.iter().map(flag).collect::<Vec<_>>(), ["-f --config", "-h --help"]);
+    assert!(read.uncertain.is_empty(), "{:?}", read.uncertain);
+}
+
+#[test]
+fn a_value_on_the_next_line_belongs_to_its_flag() {
+    // bpaf breaks the line when the list of values is long.
+    let raw = "Usage: gizmo [--style=<plain|long>]\n\nAvailable options:\n        --style=\n    \
+               <plain|long>  How it\n                  looks\n        --other=N  Number\n";
+    let read = page(raw, &[]);
+    assert_eq!(read.flags[0].choices, ["plain", "long"]);
+    assert_eq!(read.flags[0].description, "How it looks");
+    assert_eq!(read.flags.len(), 2);
+}
+
+#[test]
+fn a_letter_listed_twice_stays_with_the_first_flag() {
+    let raw = "Usage: gizmo [OPTIONS]\n\nOptions:\n  -S, --allow-sys  Allow\n  -S, --deny-sys  Deny\n  \
+               -h, --help  Print help\n";
+    let read = page(raw, &[]);
+    check(&read, &["-S --allow-sys", "--deny-sys", "-h --help"], &[], &[], &[5]);
+}
+
+#[test]
+fn values_that_need_an_equals_sign() {
+    let clap =
+        "Usage: gizmo\n\nOptions:\n  --a[=<X>]  x\n  --b=<X>  x\n  --c <X>  x\n  -h, --help  Print help\n";
+    let attached = |raw: &str| page(raw, &[]).flags.iter().map(|f| f.attached).collect::<Vec<_>>();
+    assert_eq!(attached(clap), [true, true, false, false]);
+    let gnu = "Usage: gizmo\n\nOptions:\n  --a[=X]  x\n  --b=X  x\n  --c [X]  x\n";
+    assert_eq!(attached(gnu), [true, true, false]);
+    let cobra = "Usage:\n  gizmo [flags]\n\nFlags:\n      --a string[=\"x\"]   x\n      --b string   x\n  \
+                 -h, --help   help for gizmo\n";
+    assert_eq!(attached(cobra), [true, false, false]);
 }

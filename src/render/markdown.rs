@@ -15,9 +15,9 @@ const LIMIT: usize = 59_999;
 /// Room for the line that says how many rows were left out.
 const NOTE: usize = 40;
 /// Most characters of one text from the report.
-const CELL: usize = 300;
+pub(super) const CELL: usize = 300;
 /// Most characters of a name or version in the heading.
-const NAME: usize = 80;
+pub(super) const NAME: usize = 80;
 /// Most characters of a source line, kept around the affected word.
 const SOURCE: usize = 160;
 
@@ -25,7 +25,7 @@ pub fn render(report: &Report, scan: Option<&ScanReport>, _style: Style) -> Stri
     let top = top(report, scan);
     let mut sections = Vec::new();
     if let Some(scan) = scan {
-        sections.push(hits(scan));
+        sections.push(hits("Affected script lines", scan));
     }
     for severity in [Severity::Breaking, Severity::Risky, Severity::Compatible] {
         sections.push(findings(report, severity));
@@ -34,19 +34,23 @@ pub fn render(report: &Report, scan: Option<&ScanReport>, _style: Style) -> Stri
         sections.push(unresolved(scan));
     }
     sections.push(doubts(report));
+    assemble_filled(top, sections)
+}
+
+pub(super) fn assemble_filled(top: String, mut sections: Vec<Section>) -> String {
     sections.retain(|s| !s.rows.is_empty());
     assemble(top, &sections)
 }
 
 /// A heading with a table. Rows are what gets dropped when space runs out.
-struct Section {
+pub(super) struct Section {
     head: String,
     rows: Vec<String>,
     foot: &'static str,
 }
 
 impl Section {
-    fn open(title: &str, columns: &[&str], rows: Vec<String>) -> Self {
+    pub(super) fn open(title: &str, columns: &[&str], rows: Vec<String>) -> Self {
         Self { head: format!("\n### {title} ({})\n\n{}", rows.len(), header(columns)), rows, foot: "" }
     }
 
@@ -60,7 +64,7 @@ fn header(columns: &[&str]) -> String {
     format!("{}{}", row(columns), row(&vec!["---"; columns.len()]))
 }
 
-fn row<S: AsRef<str>>(cells: &[S]) -> String {
+pub(super) fn row<S: AsRef<str>>(cells: &[S]) -> String {
     let cells: Vec<&str> = cells.iter().map(AsRef::as_ref).collect();
     format!("| {} |\n", cells.join(" | "))
 }
@@ -117,7 +121,7 @@ fn top(report: &Report, scan: Option<&ScanReport>) -> String {
         _ => format!("{}, {risky} risky", phrase::plural(breaking, "breaking change")),
     };
     if let Some(scan) = scan.filter(|s| !s.hits.is_empty()) {
-        verdict.push_str(&format!(", {} affected", phrase::plural(lines(scan), "script line")));
+        verdict.push_str(&format!(", {} affected", phrase::plural(phrase::lines(scan), "script line")));
     }
     let mut subject = prose(&cap(phrase::program(report), NAME));
     if let Some(versions) = phrase::versions(report) {
@@ -154,14 +158,7 @@ fn top(report: &Report, scan: Option<&ScanReport>) -> String {
     top
 }
 
-/// Affected source lines, counted once however many words in them are hit.
-fn lines(scan: &ScanReport) -> usize {
-    let mut lines: Vec<(&str, u32)> = scan.hits.iter().map(|h| (h.file.as_str(), h.line)).collect();
-    lines.dedup();
-    lines.len()
-}
-
-fn hits(scan: &ScanReport) -> Section {
+pub(super) fn hits(title: &str, scan: &ScanReport) -> Section {
     let rows = scan
         .hits
         .iter()
@@ -175,8 +172,9 @@ fn hits(scan: &ScanReport) -> Section {
             row(&[place(&hit.file, hit.line), code(&source(hit)), change])
         })
         .collect();
-    let mut section = Section::open("Affected script lines", &["Where", "Line", "Change"], rows);
-    section.head = section.head.replacen(&format!("({})", scan.hits.len()), &format!("({})", lines(scan)), 1);
+    let mut section = Section::open(title, &["Where", "Line", "Change"], rows);
+    section.head =
+        section.head.replacen(&format!("({})", scan.hits.len()), &format!("({})", phrase::lines(scan)), 1);
     section
 }
 
@@ -278,7 +276,7 @@ fn source(hit: &Hit) -> String {
     text.trim().to_owned()
 }
 
-fn cap(text: &str, most: usize) -> String {
+pub(super) fn cap(text: &str, most: usize) -> String {
     let mut short: String = text.chars().take(most).collect();
     if short.len() < text.len() {
         short.push('…');
@@ -288,7 +286,7 @@ fn cap(text: &str, most: usize) -> String {
 
 /// A code span for a table cell. The fence is one backtick longer than any run
 /// inside, and pipes are escaped because they end a cell even in code.
-fn code(text: &str) -> String {
+pub(super) fn code(text: &str) -> String {
     let text = clean(text);
     if text.is_empty() {
         return text;
@@ -303,7 +301,7 @@ fn code(text: &str) -> String {
 /// Running text. Flags are set as code. So is every word that GitHub would turn
 /// into a mention, a link, a reference, a formula or an emoji, because escaping
 /// does not stop that.
-fn prose(text: &str) -> String {
+pub(super) fn prose(text: &str) -> String {
     let words: Vec<String> = clean(text)
         .split(' ')
         .map(|word| {

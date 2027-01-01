@@ -203,6 +203,21 @@ impl<'a> Asker<'a> {
             }
             let args = self.args(order, std::slice::from_ref(&tried));
             let reply = self.reply(&args)?;
+            let unclear = |detail: &str| Ok(self.probe(Answer::Unclear, &args, Some(detail.into())));
+            // argparse reads `-ac=1` as `-a` with a value, and some programs
+            // turn `-ac` into `--ac` before they look.
+            if reply.help && !name.starts_with("--") {
+                return unclear(
+                    "it prints its help without a complaint, but may have read it as another option",
+                );
+            }
+            // An option that no longer takes a value is not missing one.
+            if reply.help && takes == Takes::Value {
+                let with_value = self.reply(&self.args(order, &[format!("{name}=1")]))?;
+                if !with_value.help && with_value.names(bare(name)) {
+                    return unclear("the program knows it, but it may no longer take a value");
+                }
+            }
             if reply.help {
                 let detail = "the program does not know it, and would complain about a known option";
                 return Ok(self.probe(Answer::Rejected, &args, Some(detail.into())));
@@ -240,7 +255,8 @@ impl<'a> Asker<'a> {
     /// A subcommand that is no longer listed may still have a help page.
     fn command(&self, name: &str) -> Result<Probe, String> {
         let ask = |name: &str| [self.words.as_slice(), &[name.to_owned()], self.runner.help].concat();
-        let unknown = self.reply(&ask(UNKNOWN))?;
+        let answer = self.runner.run(&ask(UNKNOWN))?;
+        let unknown = self.plain.read(&answer, Context { program: &self.new.name, path: &self.words });
         let args = ask(name);
         let output = self.runner.run(&args)?;
         let words = [self.words.as_slice(), &[name.to_owned()]].concat();
@@ -248,7 +264,9 @@ impl<'a> Asker<'a> {
         let reply = self.plain.read(&output, context);
         let line = reply.line(name).map(str::to_owned);
         let complaint = unknown.line(UNKNOWN);
-        if !unknown.help && complaint.is_none() {
+        // goreleaser runs a default command for names it does not know.
+        let like_real = !unknown.names(UNKNOWN) && answer.status == self.plain.status();
+        if !unknown.help && (complaint.is_none() || like_real) {
             return Err("it answers a made-up command like a real one".into());
         }
         let same = complaint.is_some_and(|c| reply.repeats(c, UNKNOWN, name));
@@ -296,6 +314,8 @@ impl<'a> Asker<'a> {
             // Some programs print their help below the complaint.
             if (!reply.help || reply.names(word))
                 && let Some(line) = reply.line(word)
+                // It may only mind the value, as in "unknown command '1'".
+                && (reply.names(word) || !unknown.iter().skip(1).any(|value| reply.names(value)))
             {
                 return Ok(Some((order, line.to_owned())));
             }
