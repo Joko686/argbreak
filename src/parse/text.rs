@@ -22,7 +22,7 @@ const TAB: usize = 8;
 
 impl HelpText {
     pub fn new(raw: &str) -> Self {
-        let lines = clean(raw)
+        let lines = clean(&without_env_values(raw))
             .iter()
             .zip(1u32..)
             .map(|(line, number)| {
@@ -47,6 +47,38 @@ impl Line {
     pub fn is_blank(&self) -> bool {
         self.text.is_empty()
     }
+}
+
+/// clap prints `[env: NAME=value]` with the value that is set right now. That can
+/// be a token, which must not end up in a snapshot or a comment, and it differs
+/// from machine to machine.
+fn without_env_values(raw: &str) -> String {
+    const MARK: &str = "[env: ";
+    let mut parts = raw.split(MARK);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str(MARK);
+        let is_name = |name: &str| !name.is_empty() && !name.contains([']', ' ', '\n']);
+        let Some((name, rest)) = part.split_once('=').filter(|(name, _)| is_name(name)) else {
+            out.push_str(part);
+            continue;
+        };
+        out.push_str(name);
+        out.push('=');
+        // The value can contain `]` and can be wrapped. Without an end, it is
+        // taken to go on until the next blank line.
+        let closes = |&(at, _): &(usize, &str)| {
+            rest.get(at + 1..).is_none_or(|t| t.is_empty() || t.starts_with(char::is_whitespace))
+        };
+        let end = rest.match_indices(']').find(closes).map(|(at, _)| at);
+        let blank = || ["\n\n", "\n\r\n"].iter().filter_map(|gap| rest.find(gap)).min();
+        let end = end.or_else(blank).unwrap_or(rest.len());
+        let (value, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
+        // Lines keep their numbers.
+        out.extend(value.chars().filter(|c| *c == '\n'));
+        out.push_str(after);
+    }
+    out
 }
 
 fn clean(raw: &str) -> Vec<String> {
@@ -135,6 +167,22 @@ mod tests {
         let raw =
             "\u{1b}[1mUsage:\u{1b}[0m x\nN\u{8}NA\u{8}AME\n\u{1b}]8;;http://a\u{1b}\\link\u{1b}]8;;\u{7}";
         assert_eq!(texts(raw), [(0, "Usage: x".into()), (0, "NAME".into()), (0, "link".into())]);
+    }
+
+    #[test]
+    fn values_from_the_environment_are_dropped() {
+        for (raw, expected) in [
+            ("-t  Token [env: TOKEN=s3cr3t] [default: a]", "-t  Token [env: TOKEN=] [default: a]"),
+            ("x [env: LIST=[\"s3cr3t\"]] y", "x [env: LIST=] y"),
+            ("x [env: A=s3cr3t\n  s3cr3t]\nnext", "x [env: A=\n]\nnext"),
+            ("x [env: A=s3cr3t\n\nnext", "x [env: A=\n\nnext"),
+            ("x [env: A=s3cr3t\r\n\r\nnext", "x [env: A=\n\r\nnext"),
+            ("x [env: A] b=c [env: B=]", "x [env: A] b=c [env: B=]"),
+            ("x [env: A=s3cr3t", "x [env: A="),
+        ] {
+            assert_eq!(without_env_values(raw), expected, "{raw}");
+        }
+        assert_eq!(texts("a [env: A=s3cr3t\r\n  b]\r\nc").len(), 3);
     }
 
     #[test]
