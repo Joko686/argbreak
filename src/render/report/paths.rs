@@ -59,7 +59,7 @@ impl Places {
     }
 
     /// Running text with every absolute path in it shortened.
-    pub(super) fn scrub(&self, text: &str) -> String {
+    pub(crate) fn scrub(&self, text: &str) -> String {
         // Known directories first: they may contain spaces.
         let mut text = without_env_values(&text.replace(HOME, "\u{fffd}"));
         let home = HOME.to_string();

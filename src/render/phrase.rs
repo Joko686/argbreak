@@ -1,7 +1,7 @@
 //! Wording that the terminal and the Markdown output share.
 
 use crate::model::Doubt;
-use crate::report::{Answer, Bump, DoubtKind, Finding, Kind, Report, Severity, Side};
+use crate::report::{Answer, Bump, DoubtKind, Finding, Kind, Report, ScanReport, Severity, Side};
 
 pub fn plural(count: usize, one: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
@@ -23,6 +23,13 @@ pub fn versions(report: &Report) -> Option<String> {
             new.as_deref().unwrap_or("new version")
         )),
     }
+}
+
+/// Affected source lines, counted once however many words in them are hit.
+pub fn lines(scan: &ScanReport) -> usize {
+    let mut lines: Vec<(&str, u32)> = scan.hits.iter().map(|h| (h.file.as_str(), h.line)).collect();
+    lines.dedup();
+    lines.len()
 }
 
 /// The command as a script would type it.

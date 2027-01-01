@@ -21,6 +21,11 @@ const LAUNCHERS: &[&str] = &[
 impl Target {
     /// Accepts a path, a name on `PATH`, or a command line such as
     /// `python -m pip`. A path with spaces that exists is taken as one path.
+    /// The program in this file, whatever the file is called.
+    pub fn file(name: &str, program: &Path) -> Self {
+        Self { name: name.to_owned(), program: program.to_owned(), args: Vec::new() }
+    }
+
     pub fn parse(command: &str) -> Result<Self, String> {
         let command = command.trim();
         let mut words = if Path::new(command).is_file() { vec![command.to_owned()] } else { split(command)? };

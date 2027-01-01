@@ -9,6 +9,7 @@ use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::crawl::{self, Ask};
+use crate::installed::{Checked, Outcome};
 use crate::model::Interface;
 use crate::parse::text::HelpText;
 use crate::parse::{self, Context};
@@ -17,7 +18,7 @@ use crate::render::{self, Style};
 use crate::report::{Report, ScanReport, Severity};
 use crate::run::Limits;
 use crate::target::Target;
-use crate::{diff, probe, scan, snapshot};
+use crate::{diff, installed, probe, scan, snapshot};
 
 /// Find out whether a new version of a command-line program breaks the scripts
 /// that use it.
@@ -53,6 +54,9 @@ enum Command {
     Diff(DiffArgs),
     /// Compare two versions and list the script lines that are affected
     Scan(ScanArgs),
+    /// Before an update: find installed programs that scripts use and compare
+    /// them with their new versions
+    Installed(InstalledArgs),
     /// Write the interface of a program to a file that can be committed
     Snapshot(SnapshotArgs),
     /// Compare a program with its committed snapshot
@@ -103,6 +107,26 @@ struct ScanArgs {
     name: Option<String>,
     #[command(flatten)]
     versions: VersionArgs,
+    #[command(flatten)]
+    probe: ProbeArgs,
+    #[command(flatten)]
+    output: OutputArgs,
+    #[command(flatten)]
+    crawl: CrawlArgs,
+}
+
+#[derive(Debug, Args)]
+struct InstalledArgs {
+    /// Files and directories to search
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// New version, or a directory with new versions, such as an unpacked
+    /// archive. Without it, the programs are only listed
+    ///
+    /// A file belongs to the installed program of the same name. Version and
+    /// platform in the name do not matter, as in `gh_2.95.0_linux_amd64`.
+    #[arg(long, value_name = "PATH")]
+    new: Vec<PathBuf>,
     #[command(flatten)]
     probe: ProbeArgs,
     #[command(flatten)]
@@ -304,7 +328,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
         Command::Diff(args) => Some((&args.probe, &args.new)),
         Command::Scan(args) => Some((&args.probe, &args.new)),
         Command::Check(args) => Some((&args.probe, &args.program)),
-        Command::Snapshot(_) | Command::Parse(_) => None,
+        Command::Installed(_) | Command::Snapshot(_) | Command::Parse(_) => None,
     } && wanted.probe
         && is_snapshot(source)
     {
@@ -327,6 +351,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
             probe(&args.probe, &args.new, &args.crawl, tools, &mut report, Some(&mut found))?;
             finish(&report, Some(&found), (&old, &new), &args.output, &args.crawl)
         }
+        Command::Installed(args) => check_installed(&args),
         Command::Snapshot(args) => {
             let mut interface = read(&args.program, &args.crawl)?;
             state_version(&mut interface, args.release.as_deref());
@@ -369,6 +394,78 @@ fn run(command: Command) -> Result<ExitCode, String> {
     }
 }
 
+/// Compares every installed program that has a new version. One that fails does
+/// not stop the others.
+fn check_installed(args: &InstalledArgs) -> Result<ExitCode, String> {
+    // A wrong option is an error of its own, not one of every program.
+    let options = options(&args.crawl)?;
+    if args.new.is_empty() && (args.probe.probe || !args.output.report.is_empty()) {
+        return Err("--probe and --report need a new version, name it with --new".into());
+    }
+    let plan = installed::plan(&args.paths, &args.new)?;
+    for (used, new) in &plan.ready {
+        let reports = reports_for(&used.name, &args.output.report);
+        keep_inputs(&reports, &[&used.installed, new], &args.paths)?;
+    }
+    let mut failed = false;
+    let mut programs: Vec<Checked> = Vec::new();
+    for (used, new) in plan.ready {
+        let outcome = match update(&used, &new, args, &options) {
+            Ok((report, scan)) => {
+                failed |= reaches(args.output.fail_on, &report, Some(&scan));
+                Outcome::Compared { report: Box::new(report), scan }
+            }
+            Err(error) => Outcome::Failed { error },
+        };
+        programs.push(Checked { used, new: Some(new), outcome });
+    }
+    let stuck = plan.stuck.into_iter();
+    programs.extend(stuck.map(|(used, error)| Checked {
+        used,
+        new: None,
+        outcome: Outcome::Failed { error },
+    }));
+    programs.sort_by(|a, b| a.used.name.cmp(&b.used.name));
+    let text = match args.output.format() {
+        Format::Text => render::installed::text(&programs, &plan.without_new, args.output.style()),
+        Format::Markdown => render::installed::markdown(&programs, &plan.without_new, &Places::here()),
+        Format::Json => render::installed::json(&programs, &plan.without_new)?,
+    };
+    print(&text)?;
+    let missing = programs.iter().any(|p| matches!(p.outcome, Outcome::Failed { .. }));
+    Ok(ExitCode::from(if failed { 1 } else { u8::from(missing) * 2 }))
+}
+
+/// What the update of one program does to the scripts.
+fn update(
+    used: &installed::Used,
+    new: &Path,
+    args: &InstalledArgs,
+    options: &crawl::Options,
+) -> Result<(Report, ScanReport), String> {
+    let (from, to) = (Target::file(&used.name, &used.installed), Target::file(&used.name, new));
+    let (old, new) = at_once(|| start(&from, options), || start(&to, options))?;
+    let mut report = diff::compare(&old, &new);
+    let mut found = scan::scan(&old, &new, &report, &args.paths, Some(&used.name))?;
+    if args.probe.probe {
+        probe::probe(&to, options, (&old, &new), &mut report, Some(&mut found))?;
+    }
+    let reports = reports_for(&used.name, &args.output.report);
+    write_reports(&reports, &report, Some(&found), (&old, &new), &args.crawl)?;
+    Ok((report, found))
+}
+
+/// One file for each program: `update.html` becomes `update-gh.html`.
+fn reports_for(name: &str, reports: &[ReportFile]) -> Vec<ReportFile> {
+    let named = |report: &ReportFile| {
+        let stem = report.path.file_stem().unwrap_or_default().to_string_lossy();
+        let ending = report.path.extension().unwrap_or_default().to_string_lossy();
+        let path = report.path.with_file_name(format!("{stem}-{name}.{ending}"));
+        ReportFile { path, format: report.format }
+    };
+    reports.iter().map(named).collect()
+}
+
 /// Reads both versions at the same time.
 fn both(
     old: &str,
@@ -376,15 +473,22 @@ fn both(
     versions: &VersionArgs,
     args: &CrawlArgs,
 ) -> Result<(Interface, Interface), String> {
-    let (mut old, mut new) = std::thread::scope(|scope| {
-        let old = scope.spawn(|| read(old, args));
-        let new = read(new, args);
-        let old = old.join().map_err(|_| "reading the old version failed".to_owned())?;
-        Ok::<_, String>((old?, new?))
-    })?;
+    let (mut old, mut new) = at_once(|| read(old, args), || read(new, args))?;
     state_version(&mut old, versions.old_version.as_deref());
     state_version(&mut new, versions.new_version.as_deref());
     Ok((old, new))
+}
+
+fn at_once<T: Send>(
+    old: impl FnOnce() -> Result<T, String> + Send,
+    new: impl FnOnce() -> Result<T, String>,
+) -> Result<(T, T), String> {
+    std::thread::scope(|scope| {
+        let old = scope.spawn(old);
+        let new = new();
+        let old = old.join().map_err(|_| "reading the old version failed".to_owned())?;
+        Ok((old?, new?))
+    })
 }
 
 fn state_version(tool: &mut Interface, version: Option<&str>) {
@@ -402,7 +506,11 @@ fn read(source: &str, args: &CrawlArgs) -> Result<Interface, String> {
     if is_snapshot(source) {
         return snapshot::load(Path::new(source));
     }
-    let crawled = crawl::crawl(&Target::parse(source)?, &options(args)?).map_err(|e| e.to_string())?;
+    start(&Target::parse(source)?, &options(args)?)
+}
+
+fn start(target: &Target, options: &crawl::Options) -> Result<Interface, String> {
+    let crawled = crawl::crawl(target, options).map_err(|e| e.to_string())?;
     for warning in &crawled.warnings {
         let _ = writeln!(io::stderr(), "argbreak: warning: {warning}");
     }
@@ -457,48 +565,72 @@ fn help_flag(flag: &str) -> Result<Vec<String>, String> {
 fn finish(
     report: &Report,
     scan: Option<&ScanReport>,
-    (old, new): (&Interface, &Interface),
+    tools: (&Interface, &Interface),
     args: &OutputArgs,
     crawl: &CrawlArgs,
 ) -> Result<ExitCode, String> {
-    let style = Style {
-        color: use_color(args.color),
-        width: terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0)),
-        all: args.all,
-    };
-    let format = if args.json { Format::Json } else { args.format };
-    let text = match format {
-        Format::Text => render::text::render(report, scan, style),
-        Format::Markdown => render::markdown::render(report, scan, style),
+    let text = match args.format() {
+        Format::Text => render::text::render(report, scan, args.style()),
+        Format::Markdown => render::markdown::render(report, scan, args.style()),
         Format::Json => render::json(report, scan)?,
     };
     print(&text)?;
-    if !args.report.is_empty() {
-        let help = if crawl.help_command {
-            HelpCall::Command
-        } else {
-            HelpCall::Flag(crawl.help_flag.split_whitespace().map(str::to_owned).collect())
-        };
-        let places = Places::here();
-        let input = page::Input { report, scan, old, new, help: &help, places: &places };
-        for file in &args.report {
-            std::fs::write(&file.path, page::render(file.format, input))
-                .map_err(|e| format!("cannot write {}: {e}", file.path.display()))?;
-        }
+    write_reports(&args.report, report, scan, tools, crawl)?;
+    Ok(ExitCode::from(u8::from(reaches(args.fail_on, report, scan))))
+}
+
+fn write_reports(
+    files: &[ReportFile],
+    report: &Report,
+    scan: Option<&ScanReport>,
+    (old, new): (&Interface, &Interface),
+    crawl: &CrawlArgs,
+) -> Result<(), String> {
+    if files.is_empty() {
+        return Ok(());
     }
+    let help = if crawl.help_command {
+        HelpCall::Command
+    } else {
+        HelpCall::Flag(crawl.help_flag.split_whitespace().map(str::to_owned).collect())
+    };
+    let places = Places::here();
+    let input = page::Input { report, scan, old, new, help: &help, places: &places };
+    for file in files {
+        std::fs::write(&file.path, page::render(file.format, input))
+            .map_err(|e| format!("cannot write {}: {e}", file.path.display()))?;
+    }
+    Ok(())
+}
+
+/// Whether the result counts as a failure.
+fn reaches(fail_on: FailOn, report: &Report, scan: Option<&ScanReport>) -> bool {
     // With scripts at hand, only what they use counts.
     let has = |severity| match scan {
         Some(scan) => scan.hits.iter().any(|h| h.finding.severity == severity),
         None => report.count(severity) > 0,
     };
     let unclear = || report.has_doubts() || scan.is_some_and(|s| !s.unresolved.is_empty());
-    let failed = match args.fail_on {
+    match fail_on {
         FailOn::Never => false,
         FailOn::Breaking => has(Severity::Breaking),
         FailOn::Risky => has(Severity::Breaking) || has(Severity::Risky),
         FailOn::Uncertain => has(Severity::Breaking) || has(Severity::Risky) || unclear(),
-    };
-    Ok(if failed { ExitCode::from(1) } else { ExitCode::SUCCESS })
+    }
+}
+
+impl OutputArgs {
+    fn format(&self) -> Format {
+        if self.json { Format::Json } else { self.format }
+    }
+
+    fn style(&self) -> Style {
+        Style {
+            color: use_color(self.color),
+            width: terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0)),
+            all: self.all,
+        }
+    }
 }
 
 fn use_color(when: When) -> bool {

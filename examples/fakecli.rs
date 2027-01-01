@@ -2,6 +2,8 @@
 //!
 //! Prints `DIR/sub-sub.txt` (`DIR/root.txt` for the program itself). If the file
 //! starts with `!`, it does what the first line says instead of printing help.
+//!
+//! A copy of it called `tool` takes no `DIR`, if there is a `tool.pages` beside it.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -11,7 +13,10 @@ use std::time::Duration;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = args.remove(0);
+    let own = std::env::current_exe().unwrap();
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    let pages = own.with_file_name(format!("{}.pages", name.trim_end_matches(std::env::consts::EXE_SUFFIX)));
+    let dir = if pages.is_dir() { pages.to_string_lossy().into_owned() } else { args.remove(0) };
     if let Ok(rules) = std::fs::read_to_string(Path::new(&dir).join("parser.txt")) {
         parser(&dir, &args, &rules);
         return;

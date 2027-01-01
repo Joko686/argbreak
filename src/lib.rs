@@ -14,6 +14,7 @@
 pub mod cli;
 pub mod crawl;
 pub mod diff;
+pub mod installed;
 pub mod model;
 pub mod parse;
 pub mod probe;
