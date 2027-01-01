@@ -12,6 +12,10 @@ use std::time::Duration;
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let dir = args.remove(0);
+    if let Ok(rules) = std::fs::read_to_string(Path::new(&dir).join("parser.txt")) {
+        parser(&dir, &args, &rules);
+        return;
+    }
     if args.first().is_some_and(|a| a == "help") {
         args.remove(0);
     } else if args.last().is_some_and(|a| a == "--help" || a == "-h") {
@@ -48,5 +52,82 @@ fn main() {
             print!("{}", page.trim_start_matches("!cwd\n").replace("HERE", &here.to_string_lossy()));
         }
         _ => print!("{page}"),
+    }
+}
+
+/// Reads arguments like a real program, by the rules in `parser.txt`: the style
+/// in the first line, then one accepted option per line, with ` VALUE` or
+/// ` a|b` behind it if it takes one. `effect --x` marks one that acts at once.
+///
+/// - `strict`: reads everything, then prints help (cobra, click)
+/// - `eager`: prints help where it meets the flag (clap, optparse)
+/// - `lenient`: like `eager`, but ignores unknown options (argparse)
+/// - `deaf`: prints help whatever else is there (npm)
+/// - `prefix`: like `strict`, and accepts shortened options (GNU)
+fn parser(dir: &str, args: &[String], rules: &str) {
+    let log = Path::new(dir).join("calls.log");
+    let mut log = std::fs::OpenOptions::new().create(true).append(true).open(log).unwrap();
+    log.write_all(format!("{}\n", args.join(" ")).as_bytes()).unwrap();
+    let style = rules.lines().next().unwrap();
+    let options: Vec<(bool, &str, Option<&str>)> = rules
+        .lines()
+        .skip(1)
+        .map(|rule| {
+            let (effect, rule) = rule.strip_prefix("effect ").map_or((false, rule), |r| (true, r));
+            let (name, value) = rule.split_once(' ').map_or((rule, None), |(n, v)| (n, Some(v)));
+            (effect, name, value)
+        })
+        .collect();
+    let fail = |text: String| -> ! {
+        eprintln!("error: {text}");
+        std::process::exit(2);
+    };
+    let mut help = args.iter().any(|a| a == "--help") && style == "deaf";
+    let mut command = Vec::new();
+    let mut words = args.iter();
+    while let (Some(word), false) = (words.next(), help && matches!(style, "eager" | "lenient" | "deaf")) {
+        if word == "--help" {
+            help = true;
+            continue;
+        }
+        let Some(typed) = word.strip_prefix('-').map(|_| word.split('=').next().unwrap()) else {
+            command.push(word.clone());
+            continue;
+        };
+        let attached = word.split_once('=').map(|(_, v)| v.to_owned());
+        let fits = |name: &str| name == typed || (style == "prefix" && name.starts_with(typed));
+        let Some((effect, name, value)) = options.iter().find(|o| fits(o.1)) else {
+            if style == "lenient" {
+                continue;
+            }
+            fail(format!("unknown option '{typed}'"));
+        };
+        if *effect {
+            std::fs::write("effect", "x").unwrap();
+        }
+        let given = match (value, attached) {
+            (None, Some(_)) => fail(format!("option {name} takes no value")),
+            (None, None) => continue,
+            (Some(_), Some(given)) => given,
+            (Some(_), None) => match words.next() {
+                // Argparse does not take an option for a value.
+                Some(next) if style != "lenient" || !next.starts_with('-') => next.clone(),
+                _ => fail(format!("option {name} expects a value")),
+            },
+        };
+        let allowed = value.unwrap();
+        if allowed != "VALUE" && !allowed.split('|').any(|v| v == given) {
+            fail(format!("invalid value '{given}' for {name}"));
+        }
+    }
+    if !help {
+        std::fs::write(Path::new(dir).join("WORKED"), args.join(" ")).unwrap();
+        println!("real work done");
+        return;
+    }
+    let name = if command.is_empty() { "root".to_owned() } else { command.join("-") };
+    match std::fs::read_to_string(Path::new(dir).join(format!("{name}.txt"))) {
+        Ok(page) => print!("{page}"),
+        Err(_) => fail(format!("unknown command '{}'", command.join(" "))),
     }
 }

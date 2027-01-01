@@ -20,6 +20,12 @@ impl Pages {
         Self { dir }
     }
 
+    /// What a program left in its own directory, if it did.
+    #[allow(dead_code)]
+    pub fn file(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.dir.join(name)).ok()
+    }
+
     /// The command line that serves these pages.
     pub fn command(&self) -> String {
         let binaries = Path::new(env!("CARGO_BIN_EXE_argbreak")).parent().unwrap();
