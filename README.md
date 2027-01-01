@@ -139,10 +139,10 @@ argbreak knows what the help text says, nothing more.
   `NOT READ` and listed with `--all`. If such a line may explain a finding away, the
   finding is marked as uncertain.
 
-In five real updates (ripgrep, ruff, Black, pip, GitHub CLI), the help text alone gives 26
-breaking findings, and 11 of them stop a script at once. The other 15 are flags that are
-still accepted. With `--probe`, all 26 were judged correctly.
-[docs/accuracy.md](docs/accuracy.md) has the details, misses included.
+In 13 real updates, among them Helm 3 → 4, Deno 1 → 2 and golangci-lint 1 → 2, the help
+text alone gives 218 breaking findings, and 96 of them are real. Most of the others are
+flags that are hidden but still accepted. With `--probe`, 117 are left, with the same 96
+among them. [docs/accuracy.md](docs/accuracy.md) has the details, misses included.
 
 ### It runs the program
 
