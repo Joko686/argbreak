@@ -102,12 +102,16 @@ fn line(text: &str) -> Line {
 }
 
 /// Checks the order of all lines and returns them by phase. `finished` says
-/// whether the run succeeded.
+/// whether the run succeeded. Inside `programs`, a phase starts again for every
+/// program.
 fn check(lines: &[Line], finished: bool) -> BTreeMap<&str, Vec<&Line>> {
     let mut phases: BTreeMap<&str, Vec<&Line>> = BTreeMap::new();
+    let repeating = lines.iter().any(|l| l.name == "programs");
     for line in lines {
         let before = phases.entry(&line.name).or_default();
-        match before.last() {
+        let again =
+            repeating && !matches!(line.name.as_str(), "compare" | "programs") && line.event == "started";
+        match before.last().filter(|_| !again) {
             None => assert_eq!(line.event, "started", "{line:?}"),
             Some(last) => {
                 assert_ne!(last.event, "finished", "{line:?}");
@@ -120,6 +124,7 @@ fn check(lines: &[Line], finished: bool) -> BTreeMap<&str, Vec<&Line>> {
         assert!(line.total.is_none_or(|total| line.done <= total), "{line:?}");
         before.push(line);
     }
+    assert!(!repeating || phases.contains_key("compare"));
     let first = lines.first().unwrap();
     assert_eq!((first.name.as_str(), first.event.as_str()), ("compare", "started"));
     let last = lines.last().unwrap();
@@ -228,36 +233,62 @@ fn snapshot_and_check_use_the_phases_that_fit() {
     check(&progress(&output), true);
 }
 
-#[test]
-fn installed_counts_programs() {
+/// A computer with two programs, their new versions and a script that uses them.
+fn computer(new_root: &str) -> Dir {
     let root = Dir::new_in(env!("CARGO_TARGET_TMPDIR").into());
-    std::fs::create_dir_all(root.0.join("bin")).unwrap();
-    std::fs::create_dir_all(root.0.join("new")).unwrap();
     root.write("deploy.sh", "gizmo --force\ngadget --force\n");
     let binaries = Path::new(env!("CARGO_BIN_EXE_argbreak")).parent().unwrap();
     let suffix = std::env::consts::EXE_SUFFIX;
+    // Linked, because a copy that was just written may not start yet.
     let stand_in = binaries.join("examples").join(format!("fakecli{suffix}"));
-    for (dir, help) in [("bin", ROOT), ("new", LESS)] {
+    for (dir, help) in [("bin", ROOT), ("new", new_root)] {
+        let dir = root.0.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
         for name in ["gizmo", "gadget"] {
-            let program = root.0.join(dir);
-            std::fs::hard_link(&stand_in, program.join(format!("{name}{suffix}"))).unwrap();
-            let pages = program.join(format!("{name}.pages"));
+            std::fs::hard_link(&stand_in, dir.join(format!("{name}{suffix}"))).unwrap();
+            let pages = dir.join(format!("{name}.pages"));
             std::fs::create_dir_all(&pages).unwrap();
             for (page, text) in [("root", help), ("one", LEAF), ("two", LEAF)] {
                 std::fs::write(pages.join(format!("{page}.txt")), text).unwrap();
             }
         }
     }
-    let output = command(&["installed", "deploy.sh", "--new=new", "--progress=json"])
-        .current_dir(&root.0)
-        .env("PATH", root.0.join("bin"))
-        .output()
-        .unwrap();
+    root
+}
+
+fn installed(root: &Dir) -> Command {
+    let mut command = command(&["installed", "deploy.sh", "--new=new"]);
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    // The rest of the path is for the program that ends processes.
+    let path = std::iter::once(root.0.join("bin")).chain(std::env::split_paths(&rest));
+    command.current_dir(&root.0).env("PATH", std::env::join_paths(path).unwrap());
+    command
+}
+
+#[test]
+fn installed_repeats_the_phases_for_every_program() {
+    let root = computer(LESS);
+    let output = installed(&root).args(["--probe", "--progress=json"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
     let lines = progress(&output);
     let phases = check(&lines, true);
-    assert_eq!(names(&phases), ["compare"]);
-    assert_eq!(done(&phases, "compare"), 2);
+    assert_eq!(names(&phases), ["compare", "probe", "programs", "read-new", "read-old", "scan"]);
+    assert_eq!(done(&phases, "programs"), 2);
+    for name in ["read-old", "read-new", "scan", "probe"] {
+        let finished = phases[name].iter().filter(|l| l.event == "finished").count();
+        assert_eq!(finished, 2, "{name}");
+    }
+}
+
+#[test]
+fn cancel_during_installed_cleans_up_too() {
+    let root = computer(FAMILY);
+    let dirs = ["gizmo", "gadget"].map(|name| root.0.join("new").join(format!("{name}.pages")));
+    let mut command = installed(&root);
+    let mut run = Hanging::spawn(&mut command, dirs.to_vec());
+    run.wait_for_processes(2);
+    run.cancel();
+    run.assert_cancelled();
 }
 
 #[test]
@@ -322,11 +353,11 @@ fn other_input_and_its_end_do_not_cancel() {
 }
 
 /// A run of argbreak that hangs, with a temporary directory of its own.
-struct Hanging<'a> {
+struct Hanging {
     child: Child,
     temp: Dir,
-    /// The pages directories, where the fixture leaves its process numbers.
-    pages: &'a [&'a Pages],
+    /// Where the fixture leaves its process numbers.
+    dirs: Vec<PathBuf>,
     /// What was already read from standard error.
     seen: Vec<u8>,
 }
@@ -335,15 +366,19 @@ fn directory(pages: &Pages) -> PathBuf {
     PathBuf::from(pages.command().split('"').nth(3).unwrap())
 }
 
-impl<'a> Hanging<'a> {
-    fn start(args: &[&str], pages: &'a [&'a Pages]) -> Self {
-        for pages in pages {
-            for file in numbers(&directory(pages)) {
+impl Hanging {
+    fn start(args: &[&str], pages: &[&Pages]) -> Self {
+        Self::spawn(&mut command(args), pages.iter().map(|p| directory(p)).collect())
+    }
+
+    fn spawn(command: &mut Command, dirs: Vec<PathBuf>) -> Self {
+        for dir in &dirs {
+            for file in numbers(dir) {
                 std::fs::remove_file(file.1).unwrap();
             }
         }
         let temp = Dir::new();
-        let child = command(args)
+        let child = command
             .args(["--timeout=60", "--progress=json"])
             .envs(["TMPDIR", "TEMP", "TMP"].map(|name| (name, temp.path())))
             .stdin(Stdio::piped())
@@ -351,11 +386,11 @@ impl<'a> Hanging<'a> {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        Self { child, temp, pages, seen: Vec::new() }
+        Self { child, temp, dirs, seen: Vec::new() }
     }
 
     fn processes(&self) -> Vec<u32> {
-        self.pages.iter().flat_map(|p| numbers(&directory(p))).map(|n| n.0).collect()
+        self.dirs.iter().flat_map(|dir| numbers(dir)).map(|n| n.0).collect()
     }
 
     fn wait_for_processes(&self, count: usize) {

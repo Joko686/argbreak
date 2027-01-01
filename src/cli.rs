@@ -488,21 +488,22 @@ fn check_installed(args: &InstalledArgs, progress: Progress) -> Result<ExitCode,
     }
     let mut failed = false;
     let mut programs: Vec<Checked> = Vec::new();
-    // The programs are compared one after the other, so the run counts them
-    // instead of naming phases, which would start again for each one.
+    let whole = progress.phase("compare", Some(1));
     let total = u64::try_from(plan.ready.len()).unwrap_or(u64::MAX);
-    let whole = progress.phase("compare", Some(total));
+    // Around the usual phases, which start again for every program.
+    let all = progress.phase("programs", Some(total));
     for (used, new) in plan.ready {
-        let outcome = match update(&used, &new, args, &options) {
+        let outcome = match update(&used, &new, args, &options, progress) {
             Ok((report, scan)) => {
                 failed |= reaches(args.output.fail_on, &report, Some(&scan));
                 Outcome::Compared { report: Box::new(report), scan }
             }
             Err(error) => Outcome::Failed { error },
         };
-        whole.advance(format_args!("checked {}", used.name));
+        all.advance(&used.name);
         programs.push(Checked { used, new: Some(new), outcome });
     }
+    all.finish();
     let stuck = plan.stuck.into_iter();
     programs.extend(stuck.map(|(used, error)| Checked {
         used,
@@ -528,14 +529,22 @@ fn update(
     new: &Path,
     args: &InstalledArgs,
     options: &crawl::Options,
+    progress: Progress,
 ) -> Result<(Report, ScanReport), String> {
     let (from, to) = (Target::file(&used.name, &used.installed), Target::file(&used.name, new));
-    let silent = Phase::default();
-    let (old, new) = at_once(|| start(&from, options, &silent), || start(&to, options, &silent))?;
+    let read_old = progress.phase("read-old", Some(1));
+    let read_new = progress.phase("read-new", Some(1));
+    let (old, new) = at_once(|| start(&from, options, &read_old), || start(&to, options, &read_new))?;
+    read_old.finish();
+    read_new.finish();
     let mut report = diff::compare(&old, &new);
-    let mut found = scan::scan(&old, &new, &report, &args.paths, Some(&used.name), &silent)?;
+    let phase = progress.phase("scan", None);
+    let mut found = scan::scan(&old, &new, &report, &args.paths, Some(&used.name), &phase)?;
+    phase.finish();
     if args.probe.probe {
-        probe::probe(&to, options, (&old, &new), &mut report, Some(&mut found), &silent)?;
+        let phase = progress.phase("probe", None);
+        probe::probe(&to, options, (&old, &new), &mut report, Some(&mut found), &phase)?;
+        phase.finish();
     }
     let reports = reports_for(&used.name, &args.output.report);
     let tools = (&old, &new);

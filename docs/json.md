@@ -128,10 +128,15 @@ counts phases.
 | `read-old`, `read-new` | help pages | Both run at once, so their lines mix. `total` is the number of pages known so far and can grow. A snapshot file is one step |
 | `scan` | files | |
 | `probe` | questions | Only with `--probe`. `total` can be `0` |
+| `programs` | compared programs | Only with `installed`, `message` is the program name |
 
 `snapshot` has `read-new` alone, `check` has `read-old`, `read-new` and with
-`--probe` also `probe`. `installed` has `compare` alone, which counts the programs
-it compares, with one `step` per program.
+`--probe` also `probe`.
+
+`installed` has the phase `programs` and inside it, for each program, `read-old`,
+`read-new`, `scan` and with `--probe` also `probe`. So these names repeat, each
+time with `started` and counts from zero. A program that cannot be compared
+leaves its phase without `finished`, and the next one starts.
 
 A phase writes at most about ten `step` lines a second. Its last state is always
 written. A run or phase that fails has no `finished`.
@@ -181,7 +186,12 @@ and then `compare` has no `finished`.
 
 Write `cancel` and a line break to standard input, wait up to two seconds, then
 kill the process. Input is only read with `--progress json`, and its end does not
-cancel anything. Ctrl+C, and on Unix `SIGTERM` and `SIGHUP`, cancel too.
+cancel anything.
+
+Ctrl+C cancels too, on Unix also `SIGTERM` and `SIGHUP`, on Windows also
+Ctrl+Break. A Windows program that starts argbreak in its own process group can
+send it Ctrl+Break (`CTRL_BREAK_EVENT`) through a console they share; Ctrl+C
+does not reach such a group.
 
 A cancelled run stops the programs it started, with their children, removes its
 temporary directories and exits with 130. It prints no result. If the cancel
