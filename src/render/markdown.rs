@@ -303,7 +303,7 @@ fn code(text: &str) -> String {
 /// Running text. Flags are set as code. So is every word that GitHub would turn
 /// into a mention, a link, a reference, a formula or an emoji, because escaping
 /// does not stop that.
-fn prose(text: &str) -> String {
+pub(super) fn prose(text: &str) -> String {
     let words: Vec<String> = clean(text)
         .split(' ')
         .map(|word| {

@@ -3,6 +3,7 @@
 mod clean;
 pub mod markdown;
 mod phrase;
+pub mod report;
 pub mod text;
 
 use serde::Serialize;
