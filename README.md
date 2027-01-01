@@ -46,7 +46,15 @@ argbreak scan old/gh new/gh .github scripts  # which of my lines are affected
 argbreak old/gh new/gh --format markdown     # for a pull request
 argbreak old/gh new/gh --json                # for another program
 argbreak old/gh new/gh --probe               # does it still accept what seems gone?
+argbreak scan old/gh new/gh . --report gh.html  # a page to attach to an issue
 ```
+
+`--report FILE` writes one document about the comparison in addition to the normal
+output, as HTML or Markdown by the ending of the file: each breaking and risky change
+with the affected script lines, the old and the new help entry as argbreak read them,
+and a command to try it. The HTML file needs no network and no scripts. Personal paths
+are shortened and the values that clap prints in `[env: ...]` are left out, but read a
+report before you send it: it quotes your script lines.
 
 A version can be a path, a command line such as `"python -m pip"`, or a snapshot file:
 

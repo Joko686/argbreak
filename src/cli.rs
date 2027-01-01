@@ -12,6 +12,7 @@ use crate::crawl::{self, Ask};
 use crate::model::Interface;
 use crate::parse::text::HelpText;
 use crate::parse::{self, Context};
+use crate::render::report::{self as page, HelpCall, Places};
 use crate::render::{self, Style};
 use crate::report::{Report, ScanReport, Severity};
 use crate::run::Limits;
@@ -182,6 +183,15 @@ struct OutputArgs {
     /// When to use colour
     #[arg(long, value_enum, default_value_t = When::Auto, value_name = "WHEN")]
     color: When,
+    /// Also write a report to pass on, as HTML or Markdown by its ending
+    #[arg(long, value_name = "FILE", value_parser = report_file)]
+    report: Vec<ReportFile>,
+}
+
+#[derive(Debug, Clone)]
+struct ReportFile {
+    path: PathBuf,
+    format: page::Format,
 }
 
 #[derive(Debug, Args)]
@@ -238,6 +248,33 @@ enum When {
     Never,
 }
 
+/// Rejects an unknown ending before any program is started.
+fn report_file(path: &str) -> Result<ReportFile, String> {
+    let path = PathBuf::from(path);
+    let format = page::Format::of(&path).ok_or("a report ends in .html, .htm, .md or .markdown")?;
+    Ok(ReportFile { path, format })
+}
+
+/// Refuses to write a report over something that is about to be read.
+fn keep_inputs(reports: &[ReportFile], files: &[&Path], scanned: &[PathBuf]) -> Result<(), String> {
+    for report in reports {
+        // A file that does not exist yet cannot be lost.
+        let Ok(target) = std::fs::canonicalize(&report.path) else { continue };
+        let is = |path: &Path| std::fs::canonicalize(path).is_ok_and(|p| p == target);
+        let inside =
+            |dir: &PathBuf| dir.is_dir() && std::fs::canonicalize(dir).is_ok_and(|d| target.starts_with(d));
+        // A scan reads every Markdown file below a directory. An earlier report
+        // there may be replaced.
+        let script = report.format == page::Format::Markdown
+            && scanned.iter().any(inside)
+            && !std::fs::read(&target).is_ok_and(|b| page::is_report(&String::from_utf8_lossy(&b)));
+        if files.iter().any(|f| is(f)) || scanned.iter().any(|f| is(f)) || script {
+            return Err(format!("the report would overwrite the input {}", report.path.display()));
+        }
+    }
+    Ok(())
+}
+
 pub fn main() -> ExitCode {
     let cli = Cli::parse();
     let command = match (cli.command, cli.old, cli.new) {
@@ -275,18 +312,20 @@ fn run(command: Command) -> Result<ExitCode, String> {
     }
     match command {
         Command::Diff(args) => {
+            keep_inputs(&args.output.report, &[args.old.as_ref(), args.new.as_ref()], &[])?;
             let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
             let mut report = diff::compare(&old, &new);
             probe(&args.probe, &args.new, &args.crawl, (&old, &new), &mut report, None)?;
-            finish(&report, None, &args.output)
+            finish(&report, None, (&old, &new), &args.output, &args.crawl)
         }
         Command::Scan(args) => {
+            keep_inputs(&args.output.report, &[args.old.as_ref(), args.new.as_ref()], &args.paths)?;
             let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
             let mut report = diff::compare(&old, &new);
             let mut found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
             let tools = (&old, &new);
             probe(&args.probe, &args.new, &args.crawl, tools, &mut report, Some(&mut found))?;
-            finish(&report, Some(&found), &args.output)
+            finish(&report, Some(&found), (&old, &new), &args.output, &args.crawl)
         }
         Command::Snapshot(args) => {
             let mut interface = read(&args.program, &args.crawl)?;
@@ -298,6 +337,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Check(args) => {
+            keep_inputs(&args.output.report, &[&args.snapshot, args.program.as_ref()], &[])?;
             let old = snapshot::load(&args.snapshot)?;
             let mut new = read(&args.program, &args.crawl)?;
             state_version(&mut new, args.release.as_deref());
@@ -306,7 +346,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
             if args.update {
                 snapshot::save(&args.snapshot, &new)?;
             }
-            let code = finish(&report, None, &args.output)?;
+            let code = finish(&report, None, (&old, &new), &args.output, &args.crawl)?;
             Ok(if args.update { ExitCode::SUCCESS } else { code })
         }
         Command::Parse(args) => {
@@ -414,7 +454,13 @@ fn help_flag(flag: &str) -> Result<Vec<String>, String> {
     }
 }
 
-fn finish(report: &Report, scan: Option<&ScanReport>, args: &OutputArgs) -> Result<ExitCode, String> {
+fn finish(
+    report: &Report,
+    scan: Option<&ScanReport>,
+    (old, new): (&Interface, &Interface),
+    args: &OutputArgs,
+    crawl: &CrawlArgs,
+) -> Result<ExitCode, String> {
     let style = Style {
         color: use_color(args.color),
         width: terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0)),
@@ -427,6 +473,19 @@ fn finish(report: &Report, scan: Option<&ScanReport>, args: &OutputArgs) -> Resu
         Format::Json => render::json(report, scan)?,
     };
     print(&text)?;
+    if !args.report.is_empty() {
+        let help = if crawl.help_command {
+            HelpCall::Command
+        } else {
+            HelpCall::Flag(crawl.help_flag.split_whitespace().map(str::to_owned).collect())
+        };
+        let places = Places::here();
+        let input = page::Input { report, scan, old, new, help: &help, places: &places };
+        for file in &args.report {
+            std::fs::write(&file.path, page::render(file.format, input))
+                .map_err(|e| format!("cannot write {}: {e}", file.path.display()))?;
+        }
+    }
     // With scripts at hand, only what they use counts.
     let has = |severity| match scan {
         Some(scan) => scan.hits.iter().any(|h| h.finding.severity == severity),

@@ -89,6 +89,14 @@
         },
         {
           "names": [
+            "--report"
+          ],
+          "takes": "value",
+          "value_name": "FILE",
+          "description": "Also write a report to pass on, as HTML or Markdown by its ending"
+        },
+        {
+          "names": [
             "--help-flag"
           ],
           "takes": "value",
@@ -180,7 +188,7 @@
         }
       ],
       "lines": {
-        "total": 72,
+        "total": 74,
         "uncertain": 0
       }
     },
@@ -269,6 +277,14 @@
         },
         {
           "names": [
+            "--report"
+          ],
+          "takes": "value",
+          "value_name": "FILE",
+          "description": "Also write a report to pass on, as HTML or Markdown by its ending"
+        },
+        {
+          "names": [
             "--help-flag"
           ],
           "takes": "value",
@@ -353,7 +369,7 @@
         }
       ],
       "lines": {
-        "total": 58,
+        "total": 60,
         "uncertain": 0
       }
     },
@@ -444,6 +460,14 @@
         },
         {
           "names": [
+            "--report"
+          ],
+          "takes": "value",
+          "value_name": "FILE",
+          "description": "Also write a report to pass on, as HTML or Markdown by its ending"
+        },
+        {
+          "names": [
             "--help-flag"
           ],
           "takes": "value",
@@ -528,7 +552,7 @@
         }
       ],
       "lines": {
-        "total": 58,
+        "total": 60,
         "uncertain": 0
       }
     },
@@ -671,6 +695,14 @@
         },
         {
           "names": [
+            "--report"
+          ],
+          "takes": "value",
+          "value_name": "FILE",
+          "description": "Also write a report to pass on, as HTML or Markdown by its ending"
+        },
+        {
+          "names": [
             "--help-flag"
           ],
           "takes": "value",
@@ -760,7 +792,7 @@
         }
       ],
       "lines": {
-        "total": 62,
+        "total": 64,
         "uncertain": 0
       }
     },
