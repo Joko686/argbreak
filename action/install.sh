@@ -20,7 +20,7 @@ case "$RUNNER_OS-$RUNNER_ARCH" in
 esac
 repository=${REPOSITORY:-Joko686/argbreak}
 
-# `uses: ...@v0.1.0` installs v0.1.0. A branch or commit has no release.
+# `uses: ...@v0.2.0` installs v0.2.0. A branch or commit has no release.
 if [ -z "$VERSION" ] && [[ "$ACTION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
   VERSION=$ACTION_REF
 fi
