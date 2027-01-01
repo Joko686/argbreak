@@ -70,6 +70,36 @@ pub struct Finding {
     /// Set when help text that could not be read may explain the finding away.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uncertain: bool,
+    /// What the new version did when the old spelling was tried. Only with
+    /// `--probe`, and only for changes that can be tried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<Probe>,
+}
+
+/// The answer of the program itself, as opposed to its help text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Probe {
+    pub answer: Answer,
+    /// The command line that gave the answer, as someone would type it. Missing
+    /// if nothing was tried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// What the program said, or why there is no answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Answer {
+    /// The new version still reads the old spelling.
+    Accepted,
+    /// The new version stops with an error, or no longer knows the spelling.
+    Rejected,
+    /// It was tried, but the answer can mean either.
+    Unclear,
+    /// There was no way to try it that cannot do anything else.
+    NotTried,
 }
 
 /// Ordered so that the worst comes first.
@@ -182,5 +212,24 @@ impl Report {
 
     pub fn has_doubts(&self) -> bool {
         !self.old.doubts.is_empty() || !self.new.doubts.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_from_before_probing_can_still_be_read() {
+        let old =
+            r#"{"severity":"breaking","kind":"flag-removed","command":"","subject":"-x","message":"m"}"#;
+        let mut finding: Finding = serde_json::from_str(old).unwrap();
+        assert_eq!(finding.probe, None);
+        assert_eq!(serde_json::to_string(&finding).unwrap(), old);
+
+        finding.probe = Some(Probe { answer: Answer::NotTried, command: None, detail: Some("why".into()) });
+        let json = serde_json::to_string(&finding).unwrap();
+        assert!(json.ends_with(r#""probe":{"answer":"not-tried","detail":"why"}}"#), "{json}");
+        assert_eq!(serde_json::from_str::<Finding>(&json).unwrap(), finding);
     }
 }

@@ -477,6 +477,7 @@ fn finding(severity: Severity, kind: Kind, command: &str, subject: &str, message
         after: None,
         replacement: None,
         uncertain: false,
+        probe: None,
     }
 }
 

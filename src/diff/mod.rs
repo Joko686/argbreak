@@ -73,6 +73,7 @@ fn finding(
         after: None,
         replacement: None,
         uncertain: false,
+        probe: None,
     }
 }
 

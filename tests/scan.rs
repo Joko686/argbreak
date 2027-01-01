@@ -56,6 +56,7 @@ fn finding(kind: Kind, severity: Severity, command: &str, subject: &str) -> Find
         after: None,
         replacement: None,
         uncertain: false,
+        probe: None,
     }
 }
 
