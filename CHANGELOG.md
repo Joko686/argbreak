@@ -7,6 +7,9 @@ version can contain breaking changes.
 
 - `--probe` starts the new version with the options and commands that seem gone. What it
   still accepts is reported as risky instead of breaking
+- Fixed: clap shows the current value of environment variables in its help, as in
+  `[env: TOKEN=...]`. These values are no longer stored in snapshots or shown. Check
+  snapshots made with 0.1.0 if your program reads secrets from the environment
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained
   HTML page or as Markdown, to open, attach or send
