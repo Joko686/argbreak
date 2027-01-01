@@ -23,6 +23,9 @@ version can contain breaking changes.
   to another command that has one of the same name
 - Calls such as `yq '.image.tag = 1' values.yaml` are followed, although the help of yq only
   lists commands
+- When a program changed how it prints its help, arguments that seem to be required or gone
+  are reported as a doubt
+- Fixed: `<none|NUMBER>` was taken for a list of two allowed values
 - Fixed: a short flag that a help page lists twice joined two different flags into one
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--report FILE` writes the result of `diff`, `scan` or `check` as a self-contained

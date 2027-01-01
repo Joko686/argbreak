@@ -38,6 +38,18 @@ pub fn compare(old: &Interface, new: &Interface) -> Report {
             }
         }
     }
+    // Help pages are vague about arguments. When the program changed how it
+    // prints them, `[FILE]...` and `<FILE>` may mean the same.
+    let relaid = pairs.iter().any(|pair| {
+        let layout = |tool: &Interface, path: &str| tool.commands.get(path).map(|c| c.dialect);
+        layout(old, pair.old) != layout(new, pair.new)
+    });
+    let vague = [Kind::ArgRequired, Kind::ArgSingle, Kind::ArgRemoved];
+    let findings = findings.into_iter().map(|f| {
+        let doubt = relaid && vague.contains(&f.kind);
+        f.doubt_if(doubt)
+    });
+    let findings = findings.collect();
     let semver = semver::judge(&[], None, None);
     let findings = collapse(findings, old);
     let mut report = Report { schema: SCHEMA, old: side(old), new: side(new), findings, semver };

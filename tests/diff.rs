@@ -597,3 +597,25 @@ fn commands_below_an_unread_page_did_not_move() {
     let kinds: Vec<_> = found.iter().filter(|f| f.severity != Compatible).map(|f| f.kind).collect();
     assert_eq!(kinds, [Kind::CommandUnread], "{found:?}");
 }
+
+#[test]
+fn a_new_layout_leaves_arguments_in_doubt() {
+    let old = tool(&[("", "", ""), ("add", "[NAME]...", "")]);
+    let new = tool(&[("", "", ""), ("add", "<NAME>", "")]);
+    let severities = |new: &Interface| {
+        let found = compare(&old, new).findings;
+        found.iter().map(|f| (f.kind, f.severity, f.uncertain)).collect::<Vec<_>>()
+    };
+    assert_eq!(severities(&new), [(Kind::ArgRequired, Breaking, false), (Kind::ArgSingle, Breaking, false)]);
+    // Another page shows that the program prints its help in another way now.
+    let new = with(new, "", |c| c.dialect = Dialect::Click);
+    assert_eq!(severities(&new), [(Kind::ArgRequired, Risky, true), (Kind::ArgSingle, Risky, true)]);
+}
+
+#[test]
+fn a_placeholder_among_values_is_no_value() {
+    assert!(rows("  --max <N>  Limit", "  --max <none|NUMBER>  Limit").is_empty());
+    let kinds: Vec<_> =
+        rows("  --max <N>  Limit", "  --max <none|all>  Limit").iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::ChoicesRestricted]);
+}

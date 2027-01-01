@@ -94,7 +94,10 @@ pub fn choices(placeholder: &str) -> Vec<String> {
         inner.split(separator).map(|p| p.trim().trim_matches(['"', '\'']).to_owned()).collect();
     let literal =
         |p: &String| !p.is_empty() && !p.contains(char::is_whitespace) && !p.contains(['<', '>', '[', ']']);
-    if parts.iter().all(literal) { parts } else { Vec::new() }
+    // In `<none|NUMBER>` one part stands for any number.
+    let has = |kind: fn(char) -> bool| parts.iter().any(|p| p.len() > 1 && p.chars().all(kind));
+    let mixed = has(|c| c.is_ascii_uppercase()) && has(|c| c.is_ascii_lowercase());
+    if parts.iter().all(literal) && !mixed { parts } else { Vec::new() }
 }
 
 /// How reading a placeholder ended.
