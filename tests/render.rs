@@ -5,8 +5,8 @@
 use argbreak::model::{Doubt, Lines, Uncertain};
 use argbreak::render::{self, Style};
 use argbreak::report::{
-    Bump, CommandDoubt, DoubtKind, Finding, Hit, Kind, Report, SCHEMA, ScanReport, Semver, Severity, Side,
-    Unresolved,
+    Answer, Bump, CommandDoubt, DoubtKind, Finding, Hit, Kind, Probe, Report, SCHEMA, ScanReport, Semver,
+    Severity, Side, Unresolved,
 };
 
 const SMALL_40: &str = r##"gizmo  1.9.0 → 2.0.0
@@ -944,4 +944,35 @@ fn markdown_drops_rows_to_stay_within_the_limit() {
     let all = scan.hits.len() + report.findings.len() + scan.unresolved.len() + report.new.doubts.len();
     assert_eq!(rows + left_out, all);
     assert_eq!(markdown.matches("<details>").count(), markdown.matches("</details>").count());
+}
+
+#[test]
+fn what_was_tried_is_shown() {
+    let mut report = small();
+    let mut set = |answer, command: Option<&str>, detail: &str| {
+        let detail = Some(detail.to_owned());
+        report.findings[0].probe = Some(Probe { answer, command: command.map(str::to_owned), detail });
+        let scan = ScanReport {
+            hits: vec![hit("a.sh", 1, "gizmo deploy --force", "--force", report.findings[0].clone())],
+            ..ScanReport::default()
+        };
+        let all = Style { all: true, ..plain(100) };
+        [
+            render::text::render(&report, None, plain(100)),
+            render::text::render(&report, None, all),
+            render::text::render(&report, Some(&scan), plain(100)),
+            render::markdown::render(&report, None, plain(100)),
+        ]
+    };
+
+    let rejected = set(Answer::Rejected, Some("gizmo deploy --help --force"), "unknown flag: --force");
+    let evidence = "tried gizmo deploy --help --force → unknown flag: --force";
+    assert_eq!(rejected.each_ref().map(|t| t.contains(evidence)), [false, true, true, false]);
+    assert!(rejected[0].contains("tried with the new version  1 rejected\n"), "{}", rejected[0]);
+    assert!(rejected[3].contains("Tried with the new version: 1 rejected."), "{}", rejected[3]);
+
+    // An open question is never left out.
+    for text in set(Answer::NotTried, None, "it could delete | things") {
+        assert!(text.contains("not tried: it could delete"), "{text}");
+    }
 }
