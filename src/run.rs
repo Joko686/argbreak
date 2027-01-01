@@ -1,4 +1,4 @@
-//! Runs one help command and captures what it prints.
+//! Runs one command and captures what it prints.
 //!
 //! This is the only place that starts a program. The caller decides the
 //! arguments; this module guarantees that the program gets no input, cannot run
@@ -6,7 +6,7 @@
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,6 +20,8 @@ pub struct Limits {
 
 #[derive(Debug, Clone, Default)]
 pub struct Output {
+    /// Exit code, or `None` if the program was stopped.
+    pub status: Option<i32>,
     pub stdout: String,
     pub stderr: String,
     pub truncated: bool,
@@ -29,6 +31,16 @@ pub struct Output {
 pub enum Failure {
     Start(io::Error),
     Timeout,
+}
+
+/// What the program gets to see of the user's environment.
+#[derive(Debug, Clone, Copy)]
+pub enum Surroundings<'a> {
+    /// The environment of argbreak itself.
+    Inherited,
+    /// Only what a program needs to start. Tokens and settings stay out, and
+    /// this empty directory takes the place of the home directory.
+    Sealed { home: &'a Path },
 }
 
 /// Variables that make programs print plain, wide, English text and keep them
@@ -52,8 +64,58 @@ const SET: &[(&str, &str)] = &[
 ];
 const REMOVE: &[&str] = &["FORCE_COLOR", "CLICOLOR_FORCE", "LESS"];
 
-pub fn capture(program: &Path, args: &[String], dir: &Path, limits: Limits) -> Result<Output, Failure> {
+/// All that a sealed program inherits: where programs and system files are.
+const NEEDED: &[&str] = &[
+    "PATH",
+    "LD_LIBRARY_PATH",
+    "JAVA_HOME",
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "OS",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+];
+/// Where programs look for settings and put their caches.
+const HOMES: &[&str] = &[
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+];
+/// A proxy that does not answer. It keeps programs that respect these variables
+/// off the network. Programs are free to ignore them.
+const PROXIES: &[&str] =
+    &["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"];
+const DEAD_PROXY: &str = "http://127.0.0.1:9";
+
+pub fn capture(
+    program: &Path,
+    args: &[String],
+    dir: &Path,
+    surroundings: Surroundings<'_>,
+    limits: Limits,
+) -> Result<Output, Failure> {
     let mut command = Command::new(program);
+    if let Surroundings::Sealed { home } = surroundings {
+        command.env_clear();
+        command.envs(NEEDED.iter().filter_map(|name| Some((name, std::env::var_os(name)?))));
+        command.envs(HOMES.iter().map(|name| (name, home)));
+        command.envs(PROXIES.iter().map(|name| (name, DEAD_PROXY)));
+    }
     command
         .args(args)
         .current_dir(dir)
@@ -70,8 +132,8 @@ pub fn capture(program: &Path, args: &[String], dir: &Path, limits: Limits) -> R
     let stderr = child.stderr.take().map(|s| read_limited(s, limits.output));
 
     let deadline = Instant::now() + limits.timeout;
-    let finished = wait(&mut child, deadline);
-    if !finished {
+    let status = wait(&mut child, deadline);
+    if status.is_none() {
         kill_tree(&mut child);
     }
     // A grandchild may keep the pipes open, so never wait for them without limit.
@@ -81,10 +143,11 @@ pub fn capture(program: &Path, args: &[String], dir: &Path, limits: Limits) -> R
     let (stdout, cut_out) = stdout.unwrap_or_default();
     let (stderr, cut_err) = stderr.unwrap_or_default();
     let truncated = cut_out || cut_err;
-    if !finished && !truncated {
+    if status.is_none() && !truncated {
         return Err(Failure::Timeout);
     }
     Ok(Output {
+        status: status.and_then(|s| s.code()),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         truncated,
@@ -107,16 +170,16 @@ fn read_limited(stream: impl Read + Send + 'static, limit: usize) -> Receiver<(V
     receiver
 }
 
-fn wait(child: &mut Child, deadline: Instant) -> bool {
+fn wait(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
     let mut pause = Duration::from_millis(1);
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => return true,
+            Ok(Some(status)) => return Some(status),
             Ok(None) if Instant::now() < deadline => {
                 thread::sleep(pause);
                 pause = (pause * 2).min(Duration::from_millis(16));
             }
-            _ => return false,
+            _ => return None,
         }
     }
 }
