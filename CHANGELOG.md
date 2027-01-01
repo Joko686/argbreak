@@ -9,6 +9,7 @@ version can contain breaking changes.
   still accepts is reported as risky instead of breaking
 - JSON findings have a `probe` field with the answer, the command line and the message
 - `--progress json` reports how far a run is, for programs that drive argbreak
+- Ctrl+C, signals and the input line `cancel` stop the started programs and clean up (exit 130)
 
 ## 0.1.0
 

@@ -1,6 +1,6 @@
 //! The command line of argbreak itself.
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use crate::parse::{self, Context};
 use crate::progress::{Phase, Progress};
 use crate::render::{self, Style};
 use crate::report::{Report, ScanReport, Severity};
-use crate::run::Limits;
+use crate::run::{self, Limits};
 use crate::target::Target;
 use crate::{diff, probe, scan, snapshot};
 
@@ -212,6 +212,8 @@ struct CrawlArgs {
     #[arg(long, value_name = "DIR")]
     workdir: Option<PathBuf>,
     /// Report progress on standard error, one JSON object per line
+    ///
+    /// The line `cancel` on standard input then stops the run.
     #[arg(long, value_enum, value_name = "FORMAT")]
     progress: Option<ProgressFormat>,
 }
@@ -261,7 +263,10 @@ pub fn main() -> ExitCode {
         }),
         _ => Cli::command().error(ErrorKind::MissingRequiredArgument, "OLD and NEW are both needed").exit(),
     };
-    match run(command) {
+    let result = run(command);
+    // Neither an error nor the success of a cancelled run is to be reported.
+    run::halt_if_cancelled();
+    match result {
         Ok(code) => code,
         Err(error) => {
             // Nothing sensible is left to do if standard error is gone.
@@ -272,6 +277,8 @@ pub fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> Result<ExitCode, String> {
+    // Without a program to start there is nothing to clean up, and Ctrl+C can
+    // stop argbreak as usual.
     let progress = match &command {
         Command::Diff(args) => Some(&args.crawl),
         Command::Scan(args) => Some(&args.crawl),
@@ -279,8 +286,8 @@ fn run(command: Command) -> Result<ExitCode, String> {
         Command::Check(args) => Some(&args.crawl),
         Command::Parse(_) => None,
     }
-    .and_then(|args| args.progress)
-    .map_or_else(Progress::default, |ProgressFormat::Json| Progress::json());
+    .map(prepare)
+    .unwrap_or_default();
     if let Some((wanted, source)) = match &command {
         Command::Diff(args) => Some((&args.probe, &args.new)),
         Command::Scan(args) => Some((&args.probe, &args.new)),
@@ -319,11 +326,12 @@ fn run(command: Command) -> Result<ExitCode, String> {
             state_version(&mut interface, args.release.as_deref());
             match &args.output {
                 Some(path) => {
-                    snapshot::save(path, &interface)?;
+                    run::uninterrupted(|| snapshot::save(path, &interface))?;
                     whole.finish();
                 }
                 None => {
                     let text = snapshot::to_json(&interface)?;
+                    run::halt_if_cancelled();
                     whole.finish();
                     print(&text)?;
                 }
@@ -342,7 +350,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
             let tools = (&old, &new);
             probe(&args.probe, &args.program, &args.crawl, tools, &mut report, None, progress)?;
             if args.update {
-                snapshot::save(&args.snapshot, &new)?;
+                run::uninterrupted(|| snapshot::save(&args.snapshot, &new))?;
             }
             let code = finish(&report, None, &args.output, whole)?;
             Ok(if args.update { ExitCode::SUCCESS } else { code })
@@ -363,6 +371,38 @@ fn run(command: Command) -> Result<ExitCode, String> {
             let page = parse::parse(&help, context);
             print(&format!("{page:#?}\n"))?;
             Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// Gets ready to start programs: they must not outlive a cancelled run.
+fn prepare(args: &CrawlArgs) -> Progress {
+    // Failing to listen only costs the cleaning up.
+    let _ = ctrlc::set_handler(|| run::cancel());
+    run::remove_left_overs();
+    if args.progress.is_none() {
+        return Progress::default();
+    }
+    std::thread::spawn(|| {
+        if asks_to_cancel(io::stdin().lock()) {
+            run::cancel();
+        }
+    });
+    Progress::json()
+}
+
+/// Waits for the line `cancel`. The end of the input is none, because many
+/// callers give no input at all.
+fn asks_to_cancel(mut input: impl BufRead) -> bool {
+    let mut line = Vec::new();
+    let mut whole = true;
+    loop {
+        line.clear();
+        // Bounded, so that endless input does not fill the memory.
+        match input.by_ref().take(64).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return false,
+            Ok(_) if whole && line.trim_ascii() == b"cancel" => return true,
+            Ok(_) => whole = line.ends_with(b"\n"),
         }
     }
 }
@@ -481,6 +521,7 @@ fn finish(
         Format::Markdown => render::markdown::render(report, scan, style),
         Format::Json => render::json(report, scan)?,
     };
+    run::halt_if_cancelled();
     whole.finish();
     print(&text)?;
     // With scripts at hand, only what they use counts.
@@ -526,6 +567,17 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn only_a_line_that_says_cancel_cancels() {
+        for yes in ["cancel\n", "cancel", "x\n cancel \r\n"] {
+            assert!(asks_to_cancel(yes.as_bytes()), "{yes:?}");
+        }
+        let long = format!("{}cancel\n", "x".repeat(64));
+        for no in ["", "\n", "cancelled\n", "do not cancel\n", long.as_str()] {
+            assert!(!asks_to_cancel(no.as_bytes()), "{no:?}");
+        }
     }
 
     #[test]

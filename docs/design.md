@@ -23,7 +23,7 @@ snapshot file ──────────────────────
 4. **No panics.** Help text and scripts are untrusted input. `unwrap`, `expect`,
    indexing and string slicing are denied outside tests, `unsafe` everywhere.
 5. **Same input, same output.** No timestamps, no paths, no hash map order.
-6. **Few dependencies.** `clap`, `serde`, `serde_json`, `terminal_size`.
+6. **Few dependencies.** `clap`, `serde`, `serde_json`, `terminal_size`, `ctrlc`.
 
 ## Severity
 

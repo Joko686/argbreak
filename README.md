@@ -65,7 +65,7 @@ argbreak check mytool.json ./mytool --update # accept the change
 The exit status is 0 when nothing reaches `--fail-on` (default `breaking`), 1 when
 something does, and 2 for errors. With `scan`, only changes that your files use count.
 
-Programs that drive argbreak: [docs/json.md](docs/json.md) has the result and the progress lines.
+Programs that drive argbreak: [docs/json.md](docs/json.md) has the result, progress lines and cancelling.
 
 `scan` reads shell scripts, CI workflows, Dockerfiles, Makefiles, `package.json` and code
 blocks in Markdown. It understands wrappers such as `sudo` or `xargs`, line continuations

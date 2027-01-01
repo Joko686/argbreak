@@ -165,3 +165,23 @@ Closing the pipe is fine: argbreak carries on without the lines.
 | 0 | Nothing at or above `--fail-on`. `snapshot` and `check --update` succeeded |
 | 1 | Findings at or above `--fail-on`. The result is complete |
 | 2 | Error. No result |
+| 130 | Cancelled. No result |
+
+## Cancelling
+
+Write `cancel` and a line break to standard input, wait up to two seconds, then
+kill the process. Input is only read with `--progress json`, and its end does not
+cancel anything. Ctrl+C, and on Unix `SIGTERM` and `SIGHUP`, cancel too.
+
+A cancelled run stops the programs it started, with their children, removes its
+temporary directories and exits with 130. It prints no result. If the cancel
+arrives while the result is being written, ignore what came.
+
+Ending the programs takes longer on a busy machine: on Windows it was measured at
+up to 2.7 seconds while four test runs worked at once.
+
+A child of a program that has already ended is not stopped. On Windows, a child
+that a program starts at the very moment of the cancel can survive too.
+
+A run that is killed cannot clean up. A later run removes its `argbreak-*`
+directories in the temporary folder once they are a day old.

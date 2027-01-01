@@ -156,6 +156,17 @@
         },
         {
           "names": [
+            "--progress"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "choices": [
+            "json"
+          ],
+          "description": "Report progress on standard error, one JSON object per line The line `cancel` on standard input then stops the run. [possible values: json]"
+        },
+        {
+          "names": [
             "-h",
             "--help"
           ],
@@ -180,7 +191,7 @@
         }
       ],
       "lines": {
-        "total": 72,
+        "total": 76,
         "uncertain": 0
       }
     },
@@ -336,6 +347,17 @@
         },
         {
           "names": [
+            "--progress"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "choices": [
+            "json"
+          ],
+          "description": "Report progress on standard error, one JSON object per line The line `cancel` on standard input then stops the run. [possible values: json]"
+        },
+        {
+          "names": [
             "-h",
             "--help"
           ],
@@ -353,7 +375,7 @@
         }
       ],
       "lines": {
-        "total": 58,
+        "total": 62,
         "uncertain": 0
       }
     },
@@ -511,6 +533,17 @@
         },
         {
           "names": [
+            "--progress"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "choices": [
+            "json"
+          ],
+          "description": "Report progress on standard error, one JSON object per line The line `cancel` on standard input then stops the run. [possible values: json]"
+        },
+        {
+          "names": [
             "-h",
             "--help"
           ],
@@ -528,7 +561,7 @@
         }
       ],
       "lines": {
-        "total": 58,
+        "total": 62,
         "uncertain": 0
       }
     },
@@ -738,6 +771,17 @@
         },
         {
           "names": [
+            "--progress"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "choices": [
+            "json"
+          ],
+          "description": "Report progress on standard error, one JSON object per line The line `cancel` on standard input then stops the run. [possible values: json]"
+        },
+        {
+          "names": [
             "-h",
             "--help"
           ],
@@ -760,7 +804,7 @@
         }
       ],
       "lines": {
-        "total": 62,
+        "total": 66,
         "uncertain": 0
       }
     },
@@ -857,10 +901,21 @@
         },
         {
           "names": [
+            "--progress"
+          ],
+          "takes": "value",
+          "value_name": "FORMAT",
+          "choices": [
+            "json"
+          ],
+          "description": "Report progress on standard error, one JSON object per line The line `cancel` on standard input then stops the run. [possible values: json]"
+        },
+        {
+          "names": [
             "-h",
             "--help"
           ],
-          "description": "Print help"
+          "description": "Print help (see a summary with '-h')"
         }
       ],
       "args": [
@@ -870,7 +925,7 @@
         }
       ],
       "lines": {
-        "total": 16,
+        "total": 36,
         "uncertain": 0
       }
     }

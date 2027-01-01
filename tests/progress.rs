@@ -1,14 +1,17 @@
-//! The lines of `--progress json`, which programs that drive argbreak rely on.
+//! What a program that drives argbreak relies on: the lines of `--progress
+//! json`, and that cancelling leaves nothing behind.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::Pages;
 use serde_json::Value;
@@ -17,6 +20,10 @@ const ROOT: &str = "Usage: gizmo <command>\n\nCommands:\n  one   First\n  two   
                     Flags:\n  --force  Do it\n";
 const LESS: &str = "Usage: gizmo <command>\n\nCommands:\n  one   First\n  two   Second\n";
 const LEAF: &str = "Usage: gizmo one [flags]\n\nFlags:\n  -f, --fast   Quickly\n";
+const FAMILY: &str = "!family\n";
+/// Windows only finds children that exist when it starts to end the parents, so
+/// one that is born at that moment can stay. Process groups have no such gap.
+const STARTING: &str = if cfg!(windows) { "!alone\n" } else { FAMILY };
 
 fn pages(root: &str) -> Pages {
     Pages::new(&[("root", root), ("one", LEAF), ("two", LEAF)])
@@ -251,4 +258,189 @@ fn a_reader_that_went_away_does_no_harm() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, expected.stdout);
+}
+
+#[test]
+fn other_input_and_its_end_do_not_cancel() {
+    let (old, new) = (pages(ROOT), pages(LESS));
+    let mut child = command(&[&old.command(), &new.command(), "--progress=json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"cancelled\nplease do not cancel\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+}
+
+/// A run of argbreak that hangs, with a temporary directory of its own.
+struct Hanging<'a> {
+    child: Child,
+    temp: Dir,
+    /// The pages directories, where the fixture leaves its process numbers.
+    pages: &'a [&'a Pages],
+    /// What was already read from standard error.
+    seen: Vec<u8>,
+}
+
+fn directory(pages: &Pages) -> PathBuf {
+    PathBuf::from(pages.command().split('"').nth(3).unwrap())
+}
+
+impl<'a> Hanging<'a> {
+    fn start(args: &[&str], pages: &'a [&'a Pages]) -> Self {
+        for pages in pages {
+            for file in numbers(&directory(pages)) {
+                std::fs::remove_file(file.1).unwrap();
+            }
+        }
+        let temp = Dir::new();
+        let child = command(args)
+            .args(["--timeout=60", "--progress=json"])
+            .envs(["TMPDIR", "TEMP", "TMP"].map(|name| (name, temp.path())))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Self { child, temp, pages, seen: Vec::new() }
+    }
+
+    fn processes(&self) -> Vec<u32> {
+        self.pages.iter().flat_map(|p| numbers(&directory(p))).map(|n| n.0).collect()
+    }
+
+    fn wait_for_processes(&self, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(40);
+        while self.processes().len() < count {
+            assert!(Instant::now() < deadline, "the fixture did not start");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.child.stdin.as_mut().unwrap().write_all(b"cancel\n").unwrap();
+    }
+
+    /// Waits for the end and checks that nothing is left.
+    fn assert_cancelled(mut self) {
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            if start.elapsed() > Duration::from_secs(20) {
+                let _ = self.child.kill();
+                panic!("argbreak did not stop");
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        // About two seconds are promised. Ending the programs took almost three on
+        // a Windows machine that ran the tests four times at once.
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        assert_eq!(status.code(), Some(130));
+
+        // A program that slipped through would show up a moment later.
+        thread::sleep(Duration::from_millis(300));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut left = self.processes();
+        while !left.is_empty() && Instant::now() < deadline {
+            left = alive(&left);
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(left.is_empty(), "still running: {left:?}");
+        let dirs: Vec<_> = std::fs::read_dir(&self.temp.0).unwrap().map(|e| e.unwrap().path()).collect();
+        assert!(dirs.is_empty(), "left behind: {dirs:?}");
+
+        let mut out = String::new();
+        self.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        assert_eq!(out, "");
+        let mut errors = std::mem::take(&mut self.seen);
+        self.child.stderr.take().unwrap().read_to_end(&mut errors).unwrap();
+        let errors = String::from_utf8(errors).unwrap();
+        check(&errors.lines().map(line).collect::<Vec<_>>(), false);
+    }
+}
+
+fn numbers(dir: &Path) -> Vec<(u32, PathBuf)> {
+    let entries = std::fs::read_dir(dir).unwrap().flatten();
+    entries
+        .filter_map(|e| Some((e.file_name().to_str()?.strip_prefix("pid-")?.parse().ok()?, e.path())))
+        .collect()
+}
+
+#[cfg(unix)]
+fn alive(ids: &[u32]) -> Vec<u32> {
+    let runs = |id: &u32| {
+        let kill = Command::new("kill").args(["-0", &id.to_string()]).stderr(Stdio::null()).status();
+        kill.unwrap().success()
+    };
+    ids.iter().copied().filter(runs).collect()
+}
+
+#[cfg(windows)]
+fn alive(ids: &[u32]) -> Vec<u32> {
+    let list = Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output().unwrap();
+    assert!(list.status.success());
+    let list = String::from_utf8_lossy(&list.stdout);
+    let runs = |id: &u32| list.lines().any(|l| l.split("\",\"").nth(1) == Some(&id.to_string()));
+    ids.iter().copied().filter(runs).collect()
+}
+
+#[test]
+fn cancel_stops_the_programs_and_their_children() {
+    let (old, new) = (pages(FAMILY), pages(FAMILY));
+    let both = [&old, &new];
+    let mut run = Hanging::start(&[&old.command(), &new.command()], &both);
+    run.wait_for_processes(4);
+    assert_eq!(alive(&run.processes()).len(), 4);
+    assert!(std::fs::read_dir(&run.temp.0).unwrap().count() >= 2);
+    run.cancel();
+    run.assert_cancelled();
+}
+
+#[test]
+fn cancel_while_programs_are_being_started() {
+    let root = "Usage: gizmo <command>\n\nCommands:\n  a  A\n  b  B\n  c  C\n  d  D\n  e  E\n  f  F\n";
+    let mut all = vec![("root", root)];
+    all.extend(["a", "b", "c", "d", "e", "f"].map(|name| (name, STARTING)));
+    let (old, new) = (Pages::new(&all), Pages::new(&all));
+    let both = [&old, &new];
+    for delay in [0, 20, 60, 150, 400] {
+        let mut run = Hanging::start(&[&old.command(), &new.command(), "--jobs=8"], &both);
+        // The first line says that argbreak listens.
+        let mut first = [0];
+        run.child.stderr.as_mut().unwrap().read_exact(&mut first).unwrap();
+        run.seen.extend(first);
+        thread::sleep(Duration::from_millis(delay));
+        run.cancel();
+        run.assert_cancelled();
+    }
+}
+
+#[test]
+fn cancel_stops_a_probe() {
+    let old = pages(ROOT);
+    let new = pages(&format!("!family-sealed\n{LESS}"));
+    let both = [&old, &new];
+    let mut run = Hanging::start(&[&old.command(), &new.command(), "--probe"], &both);
+    run.wait_for_processes(2);
+    run.cancel();
+    run.assert_cancelled();
+}
+
+/// Windows has no way to send Ctrl+C to one process without `unsafe`.
+#[cfg(unix)]
+#[test]
+fn signals_cancel_too() {
+    let (old, new) = (pages(FAMILY), pages(FAMILY));
+    let both = [&old, &new];
+    for signal in ["-INT", "-TERM", "-HUP"] {
+        let run = Hanging::start(&[&old.command(), &new.command()], &both);
+        run.wait_for_processes(4);
+        let id = run.child.id().to_string();
+        assert!(Command::new("kill").args([signal, &id]).status().unwrap().success());
+        run.assert_cancelled();
+    }
 }
