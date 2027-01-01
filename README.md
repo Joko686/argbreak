@@ -45,6 +45,7 @@ argbreak old/gh new/gh                       # what changed
 argbreak scan old/gh new/gh .github scripts  # which of my lines are affected
 argbreak old/gh new/gh --format markdown     # for a pull request
 argbreak old/gh new/gh --json                # for another program
+argbreak old/gh new/gh --probe               # does it still accept what seems gone?
 ```
 
 A version can be a path, a command line such as `"python -m pip"`, or a snapshot file:
@@ -100,27 +101,43 @@ inputs are described in [action.yml](action.yml).
 argbreak knows what the help text says, nothing more.
 
 - **Undocumented flags are invisible.** If a flag is dropped from the help, argbreak
-  calls it removed, even if the program still accepts it with a warning.
+  calls it removed, even if the program still accepts it with a warning. `--probe`
+  finds that out.
 - **Changed behaviour behind the same flag is invisible.** No finding is not a
   guarantee.
 - **Help text is written for people.** Lines that argbreak cannot read are counted under
   `NOT READ` and listed with `--all`. If such a line may explain a finding away, the
   finding is marked as uncertain.
 
-In five real updates (ripgrep, ruff, Black, pip, GitHub CLI), 11 of 26 breaking findings
-stop a script at once. The other 15 are flags that vanished from the help but are still
-accepted for now. [docs/accuracy.md](docs/accuracy.md) has the details, misses included.
+In five real updates (ripgrep, ruff, Black, pip, GitHub CLI), the help text alone gives 26
+breaking findings, and 11 of them stop a script at once. The other 15 are flags that are
+still accepted. With `--probe`, all 26 were judged correctly.
+[docs/accuracy.md](docs/accuracy.md) has the details, misses included.
 
 ### It runs the program
 
 To read the help, argbreak starts the program once per subcommand, only ever with a help
-flag (`--help`, or what you set with `--help-flag`) or with `help` in front. It never adds
-other arguments. Each call gets a time limit, no input, a limit on its output, and an
+flag (`--help`, or what you set with `--help-flag`) or with `help` in front. Without
+`--probe` it adds no other arguments. Each call gets a time limit, no input, a limit on its output, and an
 empty temporary directory to run in.
 
 A badly written program can ignore `--help` and do its real work anyway. That is rare,
 but argbreak cannot prevent it. For a program you do not trust, use a container or a
 virtual machine, and leave out single commands with `--skip`.
+
+With `--probe`, the new version is also started with the options that seem gone, for example
+`gh repo delete --help --confirm`. How it treats a made-up option shows what a refusal looks
+like. To keep this harmless:
+
+- Every start has the help flag, so a program that understands it prints its help and stops.
+- Options whose name sounds like an action, such as `--purge`, are reported as not tried.
+- The program sees an empty home directory and none of your other environment variables, so
+  no tokens and no settings. Proxy variables point nowhere, which keeps many programs off
+  the network, but not all.
+- If it writes a file into its working directory, it is not started again.
+
+An accepted option is one the program still reads. That it still has its old effect is
+likely, but not proven.
 
 ## Similar tools
 

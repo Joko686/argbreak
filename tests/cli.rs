@@ -82,3 +82,35 @@ fn a_snapshot_stands_in_for_the_program() {
     assert_eq!(code(&["check", path, &new.command()]), 0);
     std::fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn a_probe_needs_a_program_to_start() {
+    let old = Pages::new(&[("root", OLD)]);
+    let output = argbreak(&[&old.command(), "new.json", "--probe"]);
+    assert_eq!(output.status.code(), Some(2));
+    // Said before anything is read, or the missing file would be the error.
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is a snapshot"));
+}
+
+#[test]
+fn a_scan_with_probe_tries_what_the_scripts_use() {
+    let old = OLD.replace("Options:\n", "Options:\n  --fast  Hurry\n");
+    let rules = "strict\n--force\n--fast\n--out VALUE\n";
+    let (old, new) = (Pages::new(&[("root", &old)]), Pages::new(&[("root", NEW), ("parser", rules)]));
+    let script = std::env::temp_dir().join(format!("argbreak-probe-{}.sh", std::process::id()));
+    std::fs::write(&script, "gizmo --force\n").unwrap();
+    let path = script.to_str().unwrap();
+    let scan = ["scan", &old.command(), &new.command(), path, "--name", "gizmo", "--json"];
+    assert_eq!(code(&scan), 1);
+
+    let output = argbreak(&[&scan[..], &["--probe"]].concat());
+    assert_eq!(output.status.code(), Some(0), "the script still works");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let hits = json["scan"]["hits"].as_array().unwrap();
+    let hit = hits.iter().find(|h| h["finding"]["subject"] == "--force").unwrap();
+    assert_eq!(hit["finding"]["severity"], "risky");
+    assert_eq!(hit["finding"]["probe"]["answer"], "accepted");
+    let calls = new.file("calls.log").unwrap();
+    assert!(calls.contains("--force") && !calls.contains("--fast"), "{calls}");
+    std::fs::remove_file(script).unwrap();
+}

@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a new minor
 version can contain breaking changes.
 
+## Unreleased
+
+- `--probe` starts the new version with the options and commands that seem gone. What it
+  still accepts is reported as risky instead of breaking
+- JSON findings have a `probe` field with the answer, the command line and the message
+
 ## 0.1.0
 
 First release.

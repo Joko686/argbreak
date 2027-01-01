@@ -16,7 +16,7 @@ use crate::render::{self, Style};
 use crate::report::{Report, ScanReport, Severity};
 use crate::run::Limits;
 use crate::target::Target;
-use crate::{diff, scan, snapshot};
+use crate::{diff, probe, scan, snapshot};
 
 /// Find out whether a new version of a command-line program breaks the scripts
 /// that use it.
@@ -24,7 +24,8 @@ use crate::{diff, scan, snapshot};
 #[command(version, args_conflicts_with_subcommands = true, arg_required_else_help = true)]
 #[command(after_help = "\
 OLD and NEW are programs, command lines such as \"python -m pip\", or snapshot files.\n\
-Programs are started with a help flag and nothing else. Only compare programs you trust.\n\n\
+Programs are started with a help flag, and with other options beside it only with --probe.\n\
+Only compare programs you trust.\n\n\
 Exit status: 0 nothing found, 1 findings at or above --fail-on, 2 error")]
 struct Cli {
     #[command(subcommand)]
@@ -37,6 +38,8 @@ struct Cli {
     new: Option<String>,
     #[command(flatten)]
     versions: VersionArgs,
+    #[command(flatten)]
+    probe: ProbeArgs,
     #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
@@ -65,6 +68,8 @@ struct DiffArgs {
     new: String,
     #[command(flatten)]
     versions: VersionArgs,
+    #[command(flatten)]
+    probe: ProbeArgs,
     #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
@@ -98,6 +103,8 @@ struct ScanArgs {
     #[command(flatten)]
     versions: VersionArgs,
     #[command(flatten)]
+    probe: ProbeArgs,
+    #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
     crawl: CrawlArgs,
@@ -130,6 +137,8 @@ struct CheckArgs {
     #[arg(long, value_name = "VERSION")]
     release: Option<String>,
     #[command(flatten)]
+    probe: ProbeArgs,
+    #[command(flatten)]
     output: OutputArgs,
     #[command(flatten)]
     crawl: CrawlArgs,
@@ -142,6 +151,18 @@ struct ParseArgs {
     /// Program name the text belongs to
     #[arg(long, default_value = "")]
     name: String,
+}
+
+#[derive(Debug, Args)]
+struct ProbeArgs {
+    /// Start the new version with options that seem gone, to see whether it
+    /// still accepts them
+    ///
+    /// Every start also has the help flag, so the program should print its help
+    /// and stop. It runs in an empty directory without your settings. Still, do
+    /// this only with a program you would run yourself.
+    #[arg(long)]
+    probe: bool,
 }
 
 #[derive(Debug, Args)]
@@ -221,9 +242,14 @@ pub fn main() -> ExitCode {
     let cli = Cli::parse();
     let command = match (cli.command, cli.old, cli.new) {
         (Some(command), ..) => command,
-        (None, Some(old), Some(new)) => {
-            Command::Diff(DiffArgs { old, new, versions: cli.versions, output: cli.output, crawl: cli.crawl })
-        }
+        (None, Some(old), Some(new)) => Command::Diff(DiffArgs {
+            old,
+            new,
+            versions: cli.versions,
+            probe: cli.probe,
+            output: cli.output,
+            crawl: cli.crawl,
+        }),
         _ => Cli::command().error(ErrorKind::MissingRequiredArgument, "OLD and NEW are both needed").exit(),
     };
     match run(command) {
@@ -237,16 +263,29 @@ pub fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> Result<ExitCode, String> {
+    if let Some((wanted, source)) = match &command {
+        Command::Diff(args) => Some((&args.probe, &args.new)),
+        Command::Scan(args) => Some((&args.probe, &args.new)),
+        Command::Check(args) => Some((&args.probe, &args.program)),
+        Command::Snapshot(_) | Command::Parse(_) => None,
+    } && wanted.probe
+        && is_snapshot(source)
+    {
+        return Err(format!("--probe has to start the new version, but {source} is a snapshot"));
+    }
     match command {
         Command::Diff(args) => {
             let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
-            let report = diff::compare(&old, &new);
+            let mut report = diff::compare(&old, &new);
+            probe(&args.probe, &args.new, &args.crawl, (&old, &new), &mut report, None)?;
             finish(&report, None, &args.output)
         }
         Command::Scan(args) => {
             let (old, new) = both(&args.old, &args.new, &args.versions, &args.crawl)?;
-            let report = diff::compare(&old, &new);
-            let found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
+            let mut report = diff::compare(&old, &new);
+            let mut found = scan::scan(&old, &new, &report, &args.paths, args.name.as_deref())?;
+            let tools = (&old, &new);
+            probe(&args.probe, &args.new, &args.crawl, tools, &mut report, Some(&mut found))?;
             finish(&report, Some(&found), &args.output)
         }
         Command::Snapshot(args) => {
@@ -262,7 +301,8 @@ fn run(command: Command) -> Result<ExitCode, String> {
             let old = snapshot::load(&args.snapshot)?;
             let mut new = read(&args.program, &args.crawl)?;
             state_version(&mut new, args.release.as_deref());
-            let report = diff::compare(&old, &new);
+            let mut report = diff::compare(&old, &new);
+            probe(&args.probe, &args.program, &args.crawl, (&old, &new), &mut report, None)?;
             if args.update {
                 snapshot::save(&args.snapshot, &new)?;
             }
@@ -313,14 +353,39 @@ fn state_version(tool: &mut Interface, version: Option<&str>) {
     }
 }
 
+fn is_snapshot(source: &str) -> bool {
+    Path::new(source).extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+}
+
 /// Loads a snapshot file, or runs a program.
 fn read(source: &str, args: &CrawlArgs) -> Result<Interface, String> {
-    let path = Path::new(source);
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-        return snapshot::load(path);
+    if is_snapshot(source) {
+        return snapshot::load(Path::new(source));
     }
-    let target = Target::parse(source)?;
-    let options = crawl::Options {
+    let crawled = crawl::crawl(&Target::parse(source)?, &options(args)?).map_err(|e| e.to_string())?;
+    for warning in &crawled.warnings {
+        let _ = writeln!(io::stderr(), "argbreak: warning: {warning}");
+    }
+    Ok(crawled.interface)
+}
+
+/// Asks the new version itself, if that is wanted.
+fn probe(
+    wanted: &ProbeArgs,
+    source: &str,
+    args: &CrawlArgs,
+    tools: (&Interface, &Interface),
+    report: &mut Report,
+    scan: Option<&mut ScanReport>,
+) -> Result<(), String> {
+    if wanted.probe {
+        probe::probe(&Target::parse(source)?, &options(args)?, tools, report, scan)?;
+    }
+    Ok(())
+}
+
+fn options(args: &CrawlArgs) -> Result<crawl::Options, String> {
+    Ok(crawl::Options {
         ask: if args.help_command { Ask::Command } else { Ask::Flag(help_flag(&args.help_flag)?) },
         limits: Limits { timeout: Duration::from_secs(args.timeout), ..crawl::Options::default().limits },
         max_depth: args.max_depth,
@@ -328,12 +393,7 @@ fn read(source: &str, args: &CrawlArgs) -> Result<Interface, String> {
         jobs: args.jobs.unwrap_or(crawl::Options::default().jobs).clamp(1, 64),
         skip: args.skip.clone(),
         workdir: args.workdir.clone(),
-    };
-    let crawled = crawl::crawl(&target, &options).map_err(|e| e.to_string())?;
-    for warning in &crawled.warnings {
-        let _ = writeln!(io::stderr(), "argbreak: warning: {warning}");
-    }
-    Ok(crawled.interface)
+    })
 }
 
 /// Accepts only flags that ask for help, so that a typo cannot start real work.

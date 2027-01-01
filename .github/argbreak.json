@@ -27,6 +27,12 @@
         },
         {
           "names": [
+            "--probe"
+          ],
+          "description": "Start the new version with options that seem gone, to see whether it still accepts them Every start also has the help flag, so the program should print its help and stop. It runs in an empty directory without your settings. Still, do this only with a program you would run yourself."
+        },
+        {
+          "names": [
             "--format"
           ],
           "takes": "value",
@@ -174,7 +180,7 @@
         }
       ],
       "lines": {
-        "total": 67,
+        "total": 72,
         "uncertain": 0
       }
     },
@@ -198,6 +204,12 @@
           "takes": "value",
           "value_name": "VERSION",
           "description": "Version number of PROGRAM, if the help text does not state it"
+        },
+        {
+          "names": [
+            "--probe"
+          ],
+          "description": "Start the new version with options that seem gone, to see whether it still accepts them Every start also has the help flag, so the program should print its help and stop. It runs in an empty directory without your settings. Still, do this only with a program you would run yourself."
         },
         {
           "names": [
@@ -341,7 +353,7 @@
         }
       ],
       "lines": {
-        "total": 54,
+        "total": 58,
         "uncertain": 0
       }
     },
@@ -367,6 +379,12 @@
           "takes": "value",
           "value_name": "VERSION",
           "description": "Version number of NEW"
+        },
+        {
+          "names": [
+            "--probe"
+          ],
+          "description": "Start the new version with options that seem gone, to see whether it still accepts them Every start also has the help flag, so the program should print its help and stop. It runs in an empty directory without your settings. Still, do this only with a program you would run yourself."
         },
         {
           "names": [
@@ -510,7 +528,7 @@
         }
       ],
       "lines": {
-        "total": 54,
+        "total": 58,
         "uncertain": 0
       }
     },
@@ -588,6 +606,12 @@
           "takes": "value",
           "value_name": "VERSION",
           "description": "Version number of NEW"
+        },
+        {
+          "names": [
+            "--probe"
+          ],
+          "description": "Start the new version with options that seem gone, to see whether it still accepts them Every start also has the help flag, so the program should print its help and stop. It runs in an empty directory without your settings. Still, do this only with a program you would run yourself."
         },
         {
           "names": [
@@ -736,7 +760,7 @@
         }
       ],
       "lines": {
-        "total": 58,
+        "total": 62,
         "uncertain": 0
       }
     },
