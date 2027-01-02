@@ -5,8 +5,8 @@ use crate::model::{Arg, Command};
 use crate::report::{Finding, Kind, Severity};
 use Severity::{Breaking, Compatible, Risky};
 
-pub fn compare(path: &str, before: &Command, after: &Command, found: &mut Vec<Finding>) {
-    let (old, new) = (&before.args, &after.args);
+/// For each old argument, the place of the new one that is the same.
+pub fn partners(old: &[Arg], new: &[Arg]) -> Vec<Option<usize>> {
     let mut partner: Vec<Option<usize>> =
         old.iter().map(|a| new.iter().position(|b| b.name.eq_ignore_ascii_case(&a.name))).collect();
     // The name of an argument is only a label. What is left over at the same
@@ -20,6 +20,12 @@ pub fn compare(path: &str, before: &Command, after: &Command, found: &mut Vec<Fi
             *slot = Some(at);
         }
     }
+    partner
+}
+
+pub fn compare(path: &str, before: &Command, after: &Command, found: &mut Vec<Finding>) {
+    let (old, new) = (&before.args, &after.args);
+    let partner = partners(old, new);
     let matched: Vec<(&Arg, usize)> =
         old.iter().zip(&partner).filter_map(|(a, p)| Some((a, (*p)?))).collect();
     let moved = matched.windows(2).any(|w| matches!(w, [a, b] if a.1 > b.1));
