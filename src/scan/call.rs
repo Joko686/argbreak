@@ -1,7 +1,7 @@
 //! Follows one call of the program through its interface.
 
 use super::shell::{self, Command, Syntax, Word};
-use crate::model::{Dialect, Flag, Interface, Takes};
+use crate::model::{Arg, Dialect, Flag, Interface, Takes};
 use crate::parse::is_command_name;
 
 /// A flag as a script uses it.
@@ -318,6 +318,26 @@ pub fn abbreviated(tool: &Interface, path: &str, typed: &str) -> Vec<String> {
     found
 }
 
+/// Which of `args` each of `given` words is for. Optional arguments share what
+/// the required ones leave over, and one that repeats takes all of that.
+pub fn places(args: &[Arg], given: usize) -> Vec<usize> {
+    let required = args.iter().filter(|a| a.required).count();
+    let mut spare = given.saturating_sub(required);
+    let mut places = Vec::new();
+    for (at, arg) in args.iter().enumerate() {
+        if !arg.required && spare == 0 {
+            continue;
+        }
+        spare -= usize::from(!arg.required);
+        places.push(at);
+        if arg.repeatable {
+            places.extend(std::iter::repeat_n(at, std::mem::take(&mut spare)));
+        }
+    }
+    places.truncate(given);
+    places
+}
+
 /// Same option apart from its wording.
 pub fn same_option(a: &Flag, b: &Flag) -> bool {
     a.takes == b.takes && a.default == b.default && a.names.iter().any(|n| b.has(n))
@@ -424,6 +444,35 @@ mod tests {
             call.positionals.len(),
             call.doubt.is_some(),
         )
+    }
+
+    #[test]
+    fn words_find_their_argument() {
+        // A capital is required, a star can be repeated.
+        let args = |usage: &str| -> Vec<Arg> {
+            let arg = |name: &str| Arg {
+                name: name.to_owned(),
+                required: name.starts_with(char::is_uppercase),
+                repeatable: name.ends_with('*'),
+                choices: Vec::new(),
+            };
+            usage.split(' ').map(arg).collect()
+        };
+        let cases: &[(&str, usize, &[usize])] = &[
+            ("A b", 1, &[0]),
+            ("A b", 2, &[0, 1]),
+            ("A b", 3, &[0, 1]),
+            ("a B", 1, &[1]),
+            ("a B", 2, &[0, 1]),
+            ("A* B", 3, &[0, 0, 1]),
+            ("a* B", 1, &[1]),
+            ("A b* C", 4, &[0, 1, 1, 2]),
+            ("A B", 1, &[0]),
+            ("a b", 0, &[]),
+        ];
+        for (usage, given, expected) in cases {
+            assert_eq!(places(&args(usage), *given), *expected, "{usage} {given}");
+        }
     }
 
     #[test]
