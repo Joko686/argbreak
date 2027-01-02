@@ -5,11 +5,12 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use argbreak::diff;
 use argbreak::model::{Command, Dialect, Interface};
 use argbreak::parse::text::HelpText;
 use argbreak::parse::{self, Context};
 use argbreak::progress::Phase;
-use argbreak::report::{Bump, Finding, Kind, Report, SCHEMA, ScanReport, Semver, Severity, Side};
+use argbreak::report::{Bump, Finding, Hit, Kind, Report, SCHEMA, ScanReport, Semver, Severity, Side};
 use argbreak::scan::scan;
 
 const OLD: &[(&str, &str)] = &[
@@ -111,12 +112,24 @@ fn run(files: &[(&str, &str)]) -> ScanReport {
         .unwrap()
 }
 
+/// The affected word.
+fn word(hit: &Hit) -> String {
+    hit.text.chars().skip(hit.column as usize - 1).take(hit.width as usize).collect()
+}
+
 /// The findings for one line of shell, with the affected word.
 fn hits(line: &str) -> Vec<(Kind, String)> {
     let found = run(&[("a.sh", line)]);
-    let word = |h: &argbreak::report::Hit| {
-        h.text.chars().skip(h.column as usize - 1).take(h.width as usize).collect::<String>()
-    };
+    found.hits.iter().map(|h| (h.finding.kind, word(h))).collect()
+}
+
+/// What a comparison of two pages of `gizmo set` finds in one line of shell.
+fn compared(old: &str, new: &str, line: &str) -> Vec<(Kind, String)> {
+    let page = |help: &str| interface(&[("", "Usage: gizmo <command>\n"), ("set", help)]);
+    let (old, new) = (page(old), page(new));
+    let dir = Dir::new(&[("a.sh", line)]);
+    let report = diff::compare(&old, &new);
+    let found = scan(&old, &new, &report, std::slice::from_ref(&dir.0), None, &Phase::default()).unwrap();
     found.hits.iter().map(|h| (h.finding.kind, word(h))).collect()
 }
 
@@ -163,6 +176,30 @@ fn values_decide_whether_a_choice_matters() {
     assert!(!choice(format!("gizmo push --mode safe d {OK}")));
     assert!(!choice(format!("gizmo push --mode \"$MODE\" d {OK}")));
     assert!(choice(format!("gizmo push --mode=fast d {OK}")));
+}
+
+#[test]
+fn a_value_that_an_argument_no_longer_takes_is_found() {
+    let page = |usage: &str, values: &str| {
+        format!("Usage: gizmo set {usage}\n\nArguments:\n  <MODE>  How [possible values: {values}]\n")
+    };
+    let (old, new) = (page("<MODE>", "a, b"), page("<MODE>", "b"));
+    let removed = |word: &str| vec![(Kind::ChoiceRemoved, word.to_owned())];
+    assert_eq!(compared(&old, &new, "gizmo set a"), removed("a"));
+    assert_eq!(compared(&old, &new, "gizmo set 'a'"), removed("'a'"));
+    for fine in ["gizmo set b", "gizmo set \"$MODE\"", "gizmo set $MODE", "gizmo set"] {
+        assert_eq!(compared(&old, &new, fine), [], "{fine}");
+    }
+
+    // Only the words at the place of the argument count.
+    let (old, new) = (page("[FILE]... <MODE>", "a, b"), page("[FILE]... <MODE>", "b"));
+    assert_eq!(compared(&old, &new, "gizmo set a a b"), []);
+    assert_eq!(compared(&old, &new, "gizmo set b b a"), removed("a"));
+
+    let any = "Usage: gizmo set <MODE>\n";
+    let limited = page("<MODE>", "b, c");
+    assert_eq!(compared(any, &limited, "gizmo set a"), [(Kind::ChoicesRestricted, "a".to_owned())]);
+    assert_eq!(compared(any, &limited, "gizmo set c"), []);
 }
 
 #[test]

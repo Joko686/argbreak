@@ -11,6 +11,7 @@ mod shell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::diff::matching_args;
 use crate::model::{Flag, Interface};
 use crate::progress::Phase;
 use crate::report::{Finding, Hit, Kind, Report, ScanReport, Severity, Unresolved};
@@ -321,6 +322,8 @@ impl Scan<'_> {
         let open = after.args.iter().any(|a| a.repeatable);
         let fits_before = given >= before.args.iter().filter(|a| a.required).count();
         let word = call.steps.last().copied().unwrap_or(call.program);
+        let places = call::places(&before.args, given);
+        let partners = matching_args(&before.args, &after.args);
         for finding in self.findings().filter(|f| f.command == call.path) {
             match finding.kind {
                 Kind::ArgAdded | Kind::ArgRequired if fits_before && given < needed => {
@@ -330,6 +333,18 @@ impl Scan<'_> {
                 Kind::ArgRemoved | Kind::ArgSingle if !open && given > after.args.len() => {
                     let extra = call.positionals.get(after.args.len()).copied().unwrap_or(word);
                     self.hit(extra, finding, found);
+                }
+                Kind::ChoiceRemoved | Kind::ChoicesRestricted => {
+                    let Some(at) = before.args.iter().position(|a| a.name == finding.subject) else {
+                        continue;
+                    };
+                    let now = partners.get(at).copied().flatten().and_then(|to| after.args.get(to));
+                    let choices = now.map(|a| a.choices.as_slice()).unwrap_or_default();
+                    for (word, _) in call.positionals.iter().zip(&places).filter(|(_, place)| **place == at) {
+                        if !word.dynamic && !choices.is_empty() && !choices.contains(&word.text()) {
+                            self.hit(word, finding, found);
+                        }
+                    }
                 }
                 _ => {}
             }

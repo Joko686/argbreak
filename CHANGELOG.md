@@ -3,6 +3,13 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a new minor
 version can contain breaking changes.
 
+## Unreleased
+
+Fixed:
+
+- `scan` did not list calls that give an argument a value which the new version no longer
+  allows, such as `tool set fast` when `fast` is gone. It only did so for flags
+
 ## 0.2.0
 
 New:

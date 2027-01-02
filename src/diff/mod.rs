@@ -15,6 +15,8 @@ use crate::model::{Command, Doubt, Interface, Status};
 use crate::parse::generic::mentioned_flags;
 use crate::report::{CommandDoubt, DoubtKind, Finding, Kind, Report, SCHEMA, Severity, Side};
 
+pub(crate) use args::partners as matching_args;
+
 /// Compares two versions of a program.
 pub fn compare(old: &Interface, new: &Interface) -> Report {
     let mut findings = Vec::new();
